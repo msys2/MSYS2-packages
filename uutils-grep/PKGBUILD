@@ -1,0 +1,57 @@
+
+
+_realname=grep
+pkgname="uutils-${_realname}"
+pkgver=0.2.0.r199.6596ffc
+pkgrel=1
+pkgdesc="Rust rewrite of GNU grep"
+arch=('any')
+url='https://github.com/uutils/grep'
+msys2_repository_url="${url}"
+msys2_references=(
+  'archlinux: uutils-grep' # just in case and ignore original grep
+  'aur: uutils-grep'
+  'cygwin:' # ignore grep
+  'gentoo: sys-apps/uutils-grep'
+  'purl: pkg:cargo/uu_grep'
+)
+license=('spdx:MIT')
+depends=(
+  'gcc-libs'
+  'oniguruma'
+)
+makedepends=(
+  'git'
+  'pkgconf'
+  'rust'
+)
+provides=("${_realname}")
+conflicts=("${_realname}")
+source=("uutils-grep::git+${url}.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd ${pkgname}
+  printf 0.2.0."r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+prepare() {
+  cd "${pkgname}"
+  cargo fetch --locked --target "${RUST_CHOST}"
+}
+
+build() {
+  cd "${pkgname}"
+  export RUSTONIG_DYNAMIC_LIBONIG=1
+
+  cargo build --release --frozen
+}
+
+package() {
+  cd "${pkgname}"
+
+  install -Dm755 "target/release/${_realname}" "${pkgdir}/usr/bin/uu-${_realname}"
+  install -Dm755 $(echo -e '!#/bin/sh'"\nexec grep -F "'"$@"') "${pkgdir}/usr/bin/fgrep"
+  install -Dm755 $(echo -e '!#/bin/sh'"\nexec grep -E "'"$@"') "${pkgdir}/usr/bin/egrep"
+  install -Dm644 LICENSE -t "${pkgdir}/usr/share/licenses/${pkgname}"
+}
