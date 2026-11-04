@@ -4,7 +4,7 @@ pkgname=diffutils
 pkgver=3.12
 pkgrel=2
 pkgdesc="Utility programs used for creating patch files"
-arch=('i686' 'x86_64')
+arch=('i686' 'x86_64' 'aarch64')
 url="https://www.gnu.org/software/diffutils"
 msys2_repository_url='https://cgit.git.savannah.gnu.org/cgit/diffutils.git'
 msys2_references=(
@@ -25,6 +25,19 @@ build() {
   # make sure tests are running OK
   sed -i "s/mkdir -m 0700/mkdir /" tests/init.sh
 
+  local _xargs=()
+  # aarch64-pc-cygwin cross: --host stops configure probing with the build
+  # compiler, and libintl/libiconv come from the toolchain sysroot.
+  if [[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]]; then
+    _xargs+=(--host=aarch64-pc-cygwin)
+    CPPFLAGS+=" -I/usr/aarch64-pc-cygwin/usr/include"
+    LDFLAGS+=" -L/usr/aarch64-pc-cygwin/usr/lib"
+    # gnulib probes strcasecmp with AC_RUN_IFELSE.  It already carries a
+    # cross-compile guess for cygwin ("no", i.e. use the replacement) but
+    # still errors out rather than using it, so hand it the same answer the
+    # native build reaches.
+    _xargs+=(gl_cv_func_strcasecmp_works=no)
+  fi
   # gnulib decides <stddef.h> is not idempotent with GCC >= 15 and the newlib
   # headers, and its replacement header then leaves wint_t undefined for
   # sys/_types.h: every file stops at "unknown type name 'wint_t'".
@@ -33,6 +46,7 @@ build() {
     --prefix=/usr \
     --without-libiconv-prefix \
     --without-libintl-prefix \
+    "${_xargs[@]}" \
     gl_cv_clean_version_stddef=yes
   make
 }
