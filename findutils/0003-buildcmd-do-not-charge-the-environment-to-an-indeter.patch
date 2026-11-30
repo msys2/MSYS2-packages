@@ -1,0 +1,89 @@
+From 32e914616850ba6e735fddc0df84df2f3607dbe3 Mon Sep 17 00:00:00 2001
+From: Johannes Schindelin <johannes.schindelin@gmx.de>
+Date: Mon, 30 Nov 2026 15:27:29 +0100
+Subject: [PATCH 3/4] buildcmd: do not charge the environment to an
+ indeterminate ARG_MAX
+
+POSIX lets sysconf(_SC_ARG_MAX) return -1 without changing errno to
+signal that the limit is indeterminate, as opposed to an error:
+https://pubs.opengroup.org/onlinepubs/9799919799/functions/sysconf.html
+Cygwin (and therefore MSYS2) has done so since 2023, because it passes
+the environment separately from the command line:
+https://inbox.sourceware.org/cygwin-patches/20230829095726.207922-1-corinna-cygwin@cygwin.com/
+findutils then falls back to the compile-time ARG_MAX (32000 there)
+and charges the whole environment plus 2048 bytes of headroom against
+it. With an environment of about 30KB, find -exec and xargs refuse to
+run, claiming the environment is too large for exec(), and at slightly
+smaller sizes xargs fails the assertion "bc_ctl.arg_max >= LINE_MAX",
+even though child processes start fine with much larger environments.
+This has been reported as early as 2005:
+https://inbox.sourceware.org/cygwin/091620051636.3255.432AF47000065F0D00000CB722007456720A050E040D0C079D0A@comcast.net/
+
+When the limit is indeterminate, stop charging the environment against
+it. The fallback still bounds the command buffer, which keeps
+allocations practical (treating the limit as unlimited would let -s
+allocate gigabytes), and a genuine E2BIG is handled by the retry that
+the preceding two commits made reliable. Determinate limits and
+genuine sysconf() errors are handled as before.
+
+* lib/buildcmd.c (arg_max_is_indeterminate): New function.
+(bc_init_controlinfo): When the limit is indeterminate, do not
+subtract the size of the environment from it.
+
+Assisted-by: Claude Opus 5.5
+Signed-off-by: Johannes Schindelin <johannes.schindelin@gmx.de>
+---
+ lib/buildcmd.c | 33 +++++++++++++++++++++++++++++++++
+ 1 file changed, 33 insertions(+)
+
+diff --git a/lib/buildcmd.c b/lib/buildcmd.c
+index 7deb43d3..18a3c611 100644
+--- a/lib/buildcmd.c
++++ b/lib/buildcmd.c
+@@ -485,6 +485,31 @@ bc_size_of_environment (void)
+ }
+ 
+ 
++/* Return true if sysconf reports that the limit on the size of the
++ * arguments and environment of a new process is indeterminate.  POSIX
++ * signals this by returning -1 without changing errno, as opposed to
++ * failing with errno set.  On such systems (for example Cygwin, which
++ * passes the environment separately from the command line) the ARG_MAX
++ * fallback of bc_get_arg_max () is not a budget that the environment
++ * shares.
++ */
++static bool
++arg_max_is_indeterminate (void)
++{
++#ifdef _SC_ARG_MAX
++  const int saved_errno = errno;
++  bool result;
++
++  errno = 0;
++  result = sysconf (_SC_ARG_MAX) == -1 && errno == 0;
++  errno = saved_errno;
++  return result;
++#else
++  return false;
++#endif
++}
++
++
+ enum BC_INIT_STATUS
+ bc_init_controlinfo (struct buildcmd_control *ctl,
+                      size_t headroom)
+@@ -500,6 +525,14 @@ bc_init_controlinfo (struct buildcmd_control *ctl,
+ 
+   ctl->exit_if_size_exceeded = 0;
+ 
++  /* Do not charge the environment against a fallback value which it
++   * does not share.  The fallback still bounds the size of the command
++   * buffers; should exec fail with E2BIG anyway, the exec callbacks
++   * report it and bc_do_exec () passes fewer arguments.
++   */
++  if (arg_max_is_indeterminate ())
++    size_of_environment = 0;
++
+   /* Take the size of the environment into account.  */
+   if (size_of_environment > ctl->posix_arg_size_max)
+     {

@@ -1,0 +1,39 @@
+From 0dcdaa95dcf24904bf6bb5311611f1a1aaa1eb98 Mon Sep 17 00:00:00 2001
+From: Johannes Schindelin <johannes.schindelin@gmx.de>
+Date: Mon, 30 Nov 2026 15:23:49 +0100
+Subject: [PATCH 2/4] buildcmd: do not shrink a replaced command on E2BIG
+
+Retrying with fewer arguments after E2BIG is only correct when the
+trailing arguments can be deferred to a later invocation. A command
+built by replacing a pattern (xargs -I, find -exec ... ;) has no such
+arguments, so shrinking it merely runs a prefix of the command line,
+i.e. a different command altogether; with xargs -I, the replacement
+text could even end up being executed as the program name. Fail with
+the existing "can't call exec()" error instead.
+
+* lib/buildcmd.c (bc_do_exec): When ctl->replace_pat is set, do not
+shrink the argument list on E2BIG; issue a fatal error instead.
+
+Assisted-by: Claude Opus 5.5
+Signed-off-by: Johannes Schindelin <johannes.schindelin@gmx.de>
+---
+ lib/buildcmd.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/lib/buildcmd.c b/lib/buildcmd.c
+index 66bc7f95..7deb43d3 100644
+--- a/lib/buildcmd.c
++++ b/lib/buildcmd.c
+@@ -275,7 +275,11 @@ bc_do_exec (struct buildcmd_control *ctl,
+           }
+         else  /* got E2BIG, adjust arguments */
+           {
+-            if (limit <= ctl->initial_argc + 1)
++            /* A command built by replacing REPLACE_PAT (xargs -I,
++               find -exec ... ;) has no trailing arguments that could be
++               moved to a later command; running a prefix of it would
++               execute a different command.  */
++            if (ctl->replace_pat || limit <= ctl->initial_argc + 1)
+               {
+                 /* No room to reduce the length of the argument list.
+                    Issue an error message and give up. */
