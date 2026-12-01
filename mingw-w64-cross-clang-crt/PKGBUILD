@@ -18,7 +18,7 @@ license=('spdx:ZPL-2.1 AND LGPL-2.1-or-later')
 groups=("${_mingw_suff}-toolchain")
 depends=("${_mingw_suff}-headers")
 makedepends=("git" "clang" "llvm" "lld" 'autotools')
-options=('!strip' 'staticlibs' '!emptydirs' '!buildflags')
+options=('!strip' 'staticlibs' '!emptydirs')
 _commit='7dceb7d776de714a76e7b45d66cb916a8aa8b85f'
 source=("mingw-w64"::"git+https://git.code.sf.net/p/mingw-w64/mingw-w64#commit=$_commit")
 sha256sums=('1fa6e5641ef257e88d088171ead7c86bdd45b37a37ef1c832054a9c0bcf2a3d9')
@@ -39,6 +39,34 @@ prepare() {
 }
 
 build() {
+  # Strip host x86 architecture flags since this builds for x86_64, i686, armv7, and aarch64
+  CFLAGS="${CFLAGS//-march=[^ ]*/}"
+  CFLAGS="${CFLAGS//-mtune=[^ ]*/}"
+  CFLAGS="${CFLAGS//-msahf/}"
+  CXXFLAGS="${CXXFLAGS//-march=[^ ]*/}"
+  CXXFLAGS="${CXXFLAGS//-mtune=[^ ]*/}"
+  CXXFLAGS="${CXXFLAGS//-msahf/}"
+
+  # mingw-w64 will define __USE_MINGW_ANSI_STDIO itself on demand.
+  CFLAGS="${CFLAGS//-Wp,-D__USE_MINGW_ANSI_STDIO=1/}"
+  CXXFLAGS="${CXXFLAGS//-Wp,-D__USE_MINGW_ANSI_STDIO=1/}"
+
+  # This will require another `-lmsvcrt` after the last `-lmingwex`, which breaks Rust packages
+  # See also: https://github.com/msys2/MINGW-packages/pull/31309#issuecomment-5489549886
+  # Might can be removed after Rust is patched.
+  # Avoids emitting __stack_chk_* references into libmingwex.a
+  CFLAGS="${CFLAGS//-fstack-protector-strong/}"
+  CXXFLAGS="${CXXFLAGS//-fstack-protector-strong/}"
+
+  # This currently causes Clang to compile `__memcpy_chk` as infinite loop.
+  # See also: https://github.com/msys2/MINGW-packages/pull/31309#issuecomment-5505514064
+  # Might can be removed after mingw-w64 fixes this.
+  # Prevents Clang from compiling __memcpy_chk as an infinite loop.
+  CFLAGS="${CFLAGS//-Wp,-D_FORTIFY_SOURCE=2/}"
+  CXXFLAGS="${CXXFLAGS//-Wp,-D_FORTIFY_SOURCE=2/}"
+
+  LDFLAGS=""
+
   for _target in ${_targets}; do
     msg "Building ${_target} CRT"
   case "${_target}" in
