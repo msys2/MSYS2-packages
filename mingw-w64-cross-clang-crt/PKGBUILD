@@ -3,21 +3,25 @@
 _realname=crt
 _mingw_suff=mingw-w64-cross-clang
 pkgname=("${_mingw_suff}-${_realname}")
-conflicts=("${_mingw_suff%-*}-${_realname}")
-pkgver=13.0.0.r1.gb45abfec4
+conflicts=(
+  "${_mingw_suff%-*}-${_realname}"
+  "${_mingw_suff%-*}-mingw32-${_realname}"
+  "${_mingw_suff%-*}-mingw64-${_realname}"
+)
+pkgver=14.0.0.r770.g7e515116e
 pkgrel=1
 pkgdesc='MinGW-w64 CRT for cross-compiler'
 arch=('i686' 'x86_64')
-url='https://mingw-w64.sourceforge.io/'
-msys2_repository_url="https://sourceforge.net/p/mingw-w64/mingw-w64/ci/master/tree/mingw-w64-headers/"
+url='https://www.mingw-w64.org/'
+msys2_repository_url="https://sourceforge.net/p/mingw-w64/mingw-w64/ci/master/tree/mingw-w64-crt/"
 license=('spdx:ZPL-2.1 AND LGPL-2.1-or-later')
 groups=("${_mingw_suff}-toolchain")
 depends=("${_mingw_suff}-headers")
-makedepends=("git" "clang" "lld" 'autotools')
-options=('!strip' 'staticlibs' '!emptydirs' '!buildflags')
-_commit='b45abfec4e116b33620de597b99b1f0af3ab6a6a'
+makedepends=("git" "clang" "llvm" "lld" 'autotools')
+options=('!strip' 'staticlibs' '!emptydirs')
+_commit='7e515116e12194c0417cd80a51a52c1c60fcbb63'
 source=("mingw-w64"::"git+https://git.code.sf.net/p/mingw-w64/mingw-w64#commit=$_commit")
-sha256sums=('38cb5bc2209c942f76acad3c5d7083782b1cceb64878ba24a4c876ea053d40b9')
+sha256sums=('adcf8329c306a0e402bc3befc006ab076f50f74017a9a4a79cd3a1b184eea0c9')
 msys2_references=(
   'archlinux: mingw-w64-crt'
   'cpe: cpe:/a:mingw-w64:mingw-w64'
@@ -35,6 +39,10 @@ prepare() {
 }
 
 build() {
+  CFLAGS="-O2 -pipe"
+  CXXFLAGS="$CFLAGS"
+  CPPFLAGS=""
+
   for _target in ${_targets}; do
     msg "Building ${_target} CRT"
   case "${_target}" in
@@ -51,7 +59,7 @@ build() {
       _crt_configure_args="--disable-lib32 --disable-lib64 --disable-libarm32 --enable-libarm64"
     ;;
   esac
-    mkdir -p ${srcdir}/crt-${_target} && cd ${srcdir}/crt-${_target}
+    mkdir -p "${srcdir}/crt-${_target}" && cd "${srcdir}/crt-${_target}"
 
     export CC="clang" CXX="clang++" AS="clang" AR="llvm-ar" RANLIB="llvm-ranlib" DLLTOOL="llvm-dlltool" LD="clang" CPP="clang -E -target ${_target} --sysroot=/opt/${_target}"
     local OLDCFLAGS OLDCPPFLAGS OLDCXXFLAGS OLDLDFLAGS
@@ -64,11 +72,12 @@ build() {
     CXXFLAGS+=" -target ${_target} --sysroot=/opt/${_target}"
     LDFLAGS+=" -target ${_target} --sysroot=/opt/${_target} -fuse-ld=lld"
 
-    ${srcdir}/mingw-w64/mingw-w64-crt/configure \
+    "${srcdir}/mingw-w64/mingw-w64-crt/configure" \
     --build=${CHOST} \
     --prefix=/opt/${_target} \
     --host=${_target} \
     --enable-wildcard \
+    --enable-cfguard \
     --with-default-msvcrt=ucrt \
     --disable-dependency-tracking \
     ${_crt_configure_args}
@@ -85,7 +94,7 @@ build() {
 package() {
   for _target in ${_targets}; do
     msg "Installing ${_target} crt"
-    cd ${srcdir}/crt-${_target}
-    make DESTDIR=${pkgdir} install
+    cd "${srcdir}/crt-${_target}"
+    make DESTDIR="${pkgdir}" install
   done
 }
