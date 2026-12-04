@@ -3,56 +3,60 @@
 _realname=winpthreads
 _mingw_suff=mingw-w64-cross
 pkgbase="${_mingw_suff}-${_realname}"
-_targetpkgs=("${_mingw_suff}-ucrt64-${_realname}" "${_mingw_suff}-mingw32-${_realname}" "${_mingw_suff}-mingw64-${_realname}")
+_targetpkgs=(
+  "${_mingw_suff}-ucrt64-${_realname}"
+  "${_mingw_suff}-mingw32-${_realname}"
+  "${_mingw_suff}-mingw64-${_realname}"
+)
 pkgname=("${_mingw_suff}-${_realname}" "${_targetpkgs[@]}")
-pkgver=14.0.0.r501.gb13721ccf
+pkgver=14.0.0.r777.g38da246f8
 pkgrel=1
 pkgdesc="MinGW-w64 winpthreads library for cross-compiler"
 arch=('i686' 'x86_64')
 url="https://www.mingw-w64.org/"
 msys2_repository_url="https://sourceforge.net/p/mingw-w64/mingw-w64/ci/master/tree/mingw-w64-libraries/winpthreads"
-license=('spdx:ZPL-2.1 AND LGPL-2.1-or-later')
-groups=("${_mingw_suff}-toolchain" "${_mingw_suff}")
-makedepends=("git" "${_mingw_suff}-gcc" "${_mingw_suff}-binutils" "${_mingw_suff}-crt" "${_mingw_suff}-headers" 'autotools')
-optdepends=()
-backup=()
-options=('!strip' '!buildflags' 'staticlibs' '!emptydirs' '!buildflags')
-_commit='b13721ccf8ba8da2441e059e536f91992109510b'
-source=("mingw-w64"::"git+https://git.code.sf.net/p/mingw-w64/mingw-w64#commit=$_commit")
-sha256sums=('8bd01addb41e5c7313f404fa92a62d49c5b928e4e886f67ad906dbee3ece6d6f')
 msys2_references=(
   'archlinux: mingw-w64-winpthreads'
   'cpe: cpe:/a:mingw-w64:mingw-w64'
 )
+license=('spdx:MIT AND BSD-3-Clause')
+groups=("${_mingw_suff}-toolchain" "${_mingw_suff}")
+makedepends=(
+  'git'
+  "${_mingw_suff}-gcc"
+  "${_mingw_suff}-crt"
+  "${_mingw_suff}-headers"
+)
+_commit='38da246f8b5ba7bf4a8c7f01fca63febd2de53a1'
+source=("mingw-w64"::"git+https://git.code.sf.net/p/mingw-w64/mingw-w64#commit=$_commit")
+sha256sums=('d0ea6ec2d56a34e37f16274873926cea86c1159b1b910d33140f7b7bba2af661')
 
 pkgver() {
-  cd "$srcdir/mingw-w64"
+  cd mingw-w64
 
   git describe --long ${_commit} | sed 's/\([^-]*-g\)/r\1/;s/-/./g;s/^v//g'
 }
 
-prepare() {
-  cd "${srcdir}"/mingw-w64/mingw-w64-libraries/winpthreads
-  autoreconf -vfi
-}
-
 _build() {
   _target=$1
-  mkdir -p ${srcdir}/winpthreads-build-${_target} && cd ${srcdir}/winpthreads-build-${_target}
-  unset CC
-  ${srcdir}/mingw-w64/mingw-w64-libraries/winpthreads/configure \
+  unset CC CXX
+
+  mkdir -p "${srcdir}/build-${_target}" && cd "${srcdir}/build-${_target}"
+
+  ../mingw-w64/mingw-w64-libraries/winpthreads/configure \
     --prefix=/opt/${_target} \
     --build=${CHOST} \
     --host=${_target} \
     --enable-static \
     --enable-shared
+
   make
 }
 
 _package() {
   _target=$1
-  cd ${srcdir}/winpthreads-build-${_target}
-  make DESTDIR=${pkgdir} install
+  cd "${srcdir}/build-${_target}"
+  make DESTDIR="${pkgdir}" install
 }
 
 build() {
@@ -68,9 +72,6 @@ build() {
 package_mingw-w64-cross-winpthreads() {
   pkgdesc+=" (meta package, for backward compatibility)"
   depends=("${_targetpkgs[@]}")
-  provides=("${_mingw_suff}-${_realname}-git")
-  conflicts=("${_mingw_suff}-${_realname}-git")
-  replaces=("${_mingw_suff}-${_realname}-git")
 }
 
 package_mingw-w64-cross-ucrt64-winpthreads() {

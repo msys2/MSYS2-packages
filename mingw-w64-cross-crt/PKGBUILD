@@ -4,35 +4,42 @@
 _realname=crt
 _mingw_suff=mingw-w64-cross
 pkgbase="${_mingw_suff}-${_realname}"
-_targetpkgs=("${_mingw_suff}-ucrt64-${_realname}" "${_mingw_suff}-mingw32-${_realname}" "${_mingw_suff}-mingw64-${_realname}")
+_targetpkgs=(
+  "${_mingw_suff}-ucrt64-${_realname}"
+  "${_mingw_suff}-mingw32-${_realname}"
+  "${_mingw_suff}-mingw64-${_realname}"
+)
 pkgname=("${_mingw_suff}-${_realname}" "${_targetpkgs[@]}")
-pkgver=14.0.0.r501.gb13721ccf
+pkgver=14.0.0.r777.g38da246f8
 pkgrel=1
 pkgdesc='MinGW-w64 CRT for cross-compiler'
 arch=('i686' 'x86_64')
 url='https://www.mingw-w64.org'
 msys2_repository_url='https://sourceforge.net/p/mingw-w64/mingw-w64/ci/master/tree/mingw-w64-crt'
-license=('spdx:ZPL-2.1 AND LGPL-2.1-or-later')
-groups=("${_mingw_suff}-toolchain" "${_mingw_suff}")
-makedepends=("git" "${_mingw_suff}-gcc" "${_mingw_suff}-binutils" "${_mingw_suff}-headers" 'autotools')
-options=('!strip' 'staticlibs' '!emptydirs' '!buildflags')
-_commit='b13721ccf8ba8da2441e059e536f91992109510b'
-source=("mingw-w64"::"git+https://git.code.sf.net/p/mingw-w64/mingw-w64#commit=$_commit")
-
-sha256sums=('8bd01addb41e5c7313f404fa92a62d49c5b928e4e886f67ad906dbee3ece6d6f')
 msys2_references=(
   'archlinux: mingw-w64-crt'
   'cpe: cpe:/a:mingw-w64:mingw-w64'
 )
+license=('spdx:ZPL-2.1 AND LGPL-2.1-or-later')
+groups=("${_mingw_suff}-toolchain" "${_mingw_suff}")
+makedepends=(
+  'git'
+  "${_mingw_suff}-gcc"
+  "${_mingw_suff}-headers"
+)
+_commit='38da246f8b5ba7bf4a8c7f01fca63febd2de53a1'
+source=("mingw-w64"::"git+https://git.code.sf.net/p/mingw-w64/mingw-w64#commit=$_commit")
+sha256sums=('d0ea6ec2d56a34e37f16274873926cea86c1159b1b910d33140f7b7bba2af661')
 
 pkgver() {
-  cd "${srcdir}/mingw-w64"
+  cd mingw-w64
 
   git describe --long ${_commit} | sed 's/\([^-]*-g\)/r\1/;s/-/./g;s/^v//g'
 }
 
 _build() {
   _target=$1
+
   msg "Building ${_target} CRT"
   case "${_target}" in
     i686*)
@@ -42,7 +49,7 @@ _build() {
       _crt_configure_args="--disable-lib32 --enable-lib64"
     ;;
   esac
-    mkdir -p ${srcdir}/crt-${_target} && cd ${srcdir}/crt-${_target}
+  mkdir -p "${srcdir}/build-${_target}" && cd "${srcdir}/build-${_target}"
 
   if [[ "${_target}" == "x86_64-w64-mingw32ucrt" ]]; then
     _default_msvcrt=ucrt
@@ -50,19 +57,22 @@ _build() {
     _default_msvcrt=msvcrt
   fi
 
-  unset CC
-  ${srcdir}/mingw-w64/mingw-w64-crt/configure \
-  --build=${CHOST} \
-  --prefix=/opt/${_target} \
-  --host=${_target} \
-  --with-default-msvcrt=${_default_msvcrt} \
-  --disable-dependency-tracking \
-  ${_crt_configure_args}
+  ../mingw-w64/mingw-w64-crt/configure \
+    --prefix=/opt/${_target} \
+    --build=${CHOST} \
+    --host=${_target} \
+    --with-default-msvcrt=${_default_msvcrt} \
+    ${_crt_configure_args}
 
   make
 }
 
 build() {
+  unset CC CXX
+  CFLAGS="-O2 -pipe"
+  CXXFLAGS="$CFLAGS"
+  CPPFLAGS=""
+
   for _pkg in "${_targetpkgs[@]}"; do
     case "$_pkg" in
       "${_mingw_suff}-ucrt64-${_realname}") _build "x86_64-w64-mingw32ucrt" ;;
@@ -75,16 +85,13 @@ build() {
 _package() {
   _target=$1
   msg "Installing ${_target} crt"
-  cd ${srcdir}/crt-${_target}
-  make DESTDIR=${pkgdir} install
+  cd "${srcdir}/build-${_target}"
+  make DESTDIR="${pkgdir}" install
 }
 
 package_mingw-w64-cross-crt() {
   pkgdesc+=" (meta package, for backward compatibility)"
   depends=("${_targetpkgs[@]}")
-  provides=("${_mingw_suff}-${_realname}-git")
-  conflicts=("${_mingw_suff}-${_realname}-git")
-  replaces=("${_mingw_suff}-${_realname}-git")
 }
 
 package_mingw-w64-cross-ucrt64-crt() {

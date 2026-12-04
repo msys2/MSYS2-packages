@@ -4,35 +4,37 @@
 _realname=headers
 _mingw_suff=mingw-w64-cross
 pkgbase="${_mingw_suff}-${_realname}"
-_targetpkgs=("${_mingw_suff}-ucrt64-${_realname}" "${_mingw_suff}-mingw32-${_realname}" "${_mingw_suff}-mingw64-${_realname}")
+_targetpkgs=(
+  "${_mingw_suff}-ucrt64-${_realname}"
+  "${_mingw_suff}-mingw32-${_realname}"
+  "${_mingw_suff}-mingw64-${_realname}"
+)
 pkgname=("${_mingw_suff}-${_realname}" "${_targetpkgs[@]}")
-pkgver=14.0.0.r501.gb13721ccf
+pkgver=14.0.0.r777.g38da246f8
 pkgrel=1
 pkgdesc="MinGW-w64 headers for cross-compiler"
 arch=('i686' 'x86_64')
 url="https://www.mingw-w64.org/"
 msys2_repository_url="https://sourceforge.net/p/mingw-w64/mingw-w64/ci/master/tree/mingw-w64-headers"
-license=('spdx:ZPL-2.1 AND LGPL-2.1-or-later')
-groups=("${_mingw_suff}-toolchain" "${_mingw_suff}")
-makedepends=('git' 'autotools')
-options=('!strip' '!libtool' '!emptydirs' '!buildflags')
-_commit='b13721ccf8ba8da2441e059e536f91992109510b'
-source=("mingw-w64"::"git+https://git.code.sf.net/p/mingw-w64/mingw-w64#commit=$_commit")
-sha256sums=('8bd01addb41e5c7313f404fa92a62d49c5b928e4e886f67ad906dbee3ece6d6f')
 msys2_references=(
   'archlinux: mingw-w64-headers'
   'cpe: cpe:/a:mingw-w64:mingw-w64'
 )
+license=('spdx:ZPL-2.1 AND LGPL-2.1-or-later')
+groups=("${_mingw_suff}-toolchain" "${_mingw_suff}")
+makedepends=('git')
+_commit='38da246f8b5ba7bf4a8c7f01fca63febd2de53a1'
+source=("mingw-w64"::"git+https://git.code.sf.net/p/mingw-w64/mingw-w64#commit=$_commit")
+sha256sums=('d0ea6ec2d56a34e37f16274873926cea86c1159b1b910d33140f7b7bba2af661')
 
 pkgver() {
-  cd "${srcdir}/mingw-w64"
+  cd mingw-w64
 
   git describe --long ${_commit} | sed 's/\([^-]*-g\)/r\1/;s/-/./g;s/^v//g'
 }
 
 _build() {
   _target=$1
-  unset CC CXX
 
   if [[ "${_target}" == "x86_64-w64-mingw32ucrt" ]]; then
     _default_msvcrt=ucrt
@@ -46,28 +48,27 @@ _build() {
   fi
 
   msg "Configuring ${_target} headers"
-  mkdir -p ${srcdir}/headers-${_target} && cd ${srcdir}/headers-${_target}
-  ${srcdir}/mingw-w64/mingw-w64-headers/configure \
-  --build=${CHOST} \
-  --host=${_target} \
-  --prefix=/opt/${_target} \
-  --enable-sdk=all \
-  --with-default-win32-winnt=${_default_win32_winnt} \
-  --with-default-msvcrt=${_default_msvcrt}
+  mkdir -p "${srcdir}/build-${_target}" && cd "${srcdir}/build-${_target}"
+  ../mingw-w64/mingw-w64-headers/configure \
+    --prefix=/opt/${_target} \
+    --build=${CHOST} \
+    --host=${_target} \
+    --with-default-win32-winnt=${_default_win32_winnt} \
+    --with-default-msvcrt=${_default_msvcrt}
 }
 
 _package() {
   _target=$1
   msg "Installing ${_target} headers"
-  cd ${srcdir}/headers-${_target}
-  make DESTDIR=${pkgdir} install
+  cd "${srcdir}/build-${_target}"
+  make DESTDIR="${pkgdir}" install
 
-  rm ${pkgdir}/opt/${_target}/include/pthread_signal.h
-  rm ${pkgdir}/opt/${_target}/include/pthread_time.h
-  rm ${pkgdir}/opt/${_target}/include/pthread_unistd.h
+  rm -v "${pkgdir}/opt/${_target}/include/"pthread_{signal,time,unistd}.h
 }
 
 build() {
+  unset CC CXX
+
   for _pkg in "${_targetpkgs[@]}"; do
     case "$_pkg" in
       "${_mingw_suff}-ucrt64-${_realname}") _build "x86_64-w64-mingw32ucrt" ;;
@@ -80,9 +81,6 @@ build() {
 
 package_mingw-w64-cross-headers() {
   pkgdesc+=" (meta package, for backward compatibility)"
-  provides=("${_mingw_suff}-${_realname}-git")
-  conflicts=("${_mingw_suff}-${_realname}-git")
-  replaces=("${_mingw_suff}-${_realname}-git")
   depends=("${_targetpkgs[@]}")
 }
 
