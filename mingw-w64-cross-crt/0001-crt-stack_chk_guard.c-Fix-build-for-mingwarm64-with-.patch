@@ -1,0 +1,58 @@
+From 0c900c5f44c6fd2c209a6a5e63714fd93b831db9 Mon Sep 17 00:00:00 2001
+From: Zhongteng Gui <dragon-archer@outlook.com>
+Date: Sat, 5 Dec 2026 01:45:43 +0800
+Subject: [PATCH v3] crt: stack_chk_guard.c: Use .CRT$XCS section instead of
+ constructor
+
+This is ran by _initterm, which is even earlier than constructor
+ran by __main or __mingw_dll_do_global_ctors. This also helps get rid of
+workarounds for older GCCs.
+
+Signed-off-by: Zhongteng Gui <dragon-archer@outlook.com>
+---
+ mingw-w64-crt/ssp/stack_chk_guard.c | 12 +++---------
+ 1 file changed, 3 insertions(+), 9 deletions(-)
+
+diff --git a/mingw-w64-crt/ssp/stack_chk_guard.c b/mingw-w64-crt/ssp/stack_chk_guard.c
+index adffb537b..92a6f94e6 100644
+--- a/mingw-w64-crt/ssp/stack_chk_guard.c
++++ b/mingw-w64-crt/ssp/stack_chk_guard.c
+@@ -4,17 +4,14 @@
+  * No warranty is given; refer to the file DISCLAIMER.PD within this package.
+  */
+ 
++#include <corecrt_startup.h>
++#include <sect_attribs.h>
+ #define _CRT_RAND_S
+ #include <stdlib.h>
+ #include <stdint.h>
+ 
+ uintptr_t __stack_chk_guard = 0;
+ 
+-#if defined(__GNUC__) && __GNUC__ >= 9 && !defined(__clang__)
+-#pragma GCC diagnostic push
+-#pragma GCC diagnostic ignored "-Wprio-ctor-dtor"
+-#endif
+-
+ #if defined __SSP__ || defined __SSP_STRONG__ || defined __SSP_ALL__
+ // This function requires `no_stack_protector` because it changes the
+ // value of `__stack_chk_guard`, causing stack checks to fail before
+@@ -26,7 +23,6 @@ __attribute__((__no_stack_protector__))
+          -fstack-protector* options from CFLAGS.
+ # endif
+ #endif
+-__attribute__((constructor(0)))
+ static void __cdecl init(void)
+ {
+   unsigned int ui;
+@@ -56,6 +52,4 @@ static void __cdecl init(void)
+ #endif
+ }
+ 
+-#if defined(__GNUC__) && __GNUC__ >= 9 && !defined(__clang__)
+-#pragma GCC diagnostic pop
+-#endif
++_CRTALLOC(".CRT$XCS") static const _PVFV __xc_s = init;
+-- 
+2.56.1.windows.2
+

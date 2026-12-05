@@ -8,10 +8,11 @@ _targetpkgs=(
   "${_mingw_suff}-ucrt64-${_realname}"
   "${_mingw_suff}-mingw32-${_realname}"
   "${_mingw_suff}-mingw64-${_realname}"
+  "${_mingw_suff}-mingwarm64-${_realname}"
 )
 pkgname=("${_mingw_suff}-${_realname}" "${_targetpkgs[@]}")
 pkgver=14.0.0.r777.g38da246f8
-pkgrel=1
+pkgrel=2
 pkgdesc="MinGW-w64 headers for cross-compiler"
 arch=('i686' 'x86_64')
 url="https://www.mingw-w64.org/"
@@ -36,19 +37,20 @@ pkgver() {
 _build() {
   _target=$1
 
-  if [[ "${_target}" == "x86_64-w64-mingw32ucrt" ]]; then
-    _default_msvcrt=ucrt
-    _default_win32_winnt=0x603  # Windows 8.1
-  elif [[ "${_target}" == "aarch64-w64-mingw32" ]]; then
-    _default_msvcrt=ucrt
-    _default_win32_winnt=0xA00  # Windows 10
-  else
-    _default_msvcrt=msvcrt
-    _default_win32_winnt=0x601  # Windows 7
-  fi
-
   msg "Configuring ${_target} headers"
+  case "${_target}" in
+    aarch64*|*ucrt*)
+      _default_msvcrt=ucrt
+      _default_win32_winnt=0xA00  # Windows 10
+    ;;
+    *)
+      _default_msvcrt=msvcrt
+      _default_win32_winnt=0x601  # Windows 7
+    ;;
+  esac
+
   mkdir -p "${srcdir}/build-${_target}" && cd "${srcdir}/build-${_target}"
+
   ../mingw-w64/mingw-w64-headers/configure \
     --prefix=/opt/${_target} \
     --build=${CHOST} \
@@ -97,4 +99,8 @@ package_mingw-w64-cross-mingw32-headers() {
 package_mingw-w64-cross-mingw64-headers() {
   conflicts=("${_mingw_suff}-${_realname}<=12.0.0.r0.g819a6ec2e-1")
   _package "x86_64-w64-mingw32"
+}
+
+package_mingw-w64-cross-mingwarm64-headers() {
+  _package "aarch64-w64-mingw32"
 }

@@ -8,10 +8,11 @@ _targetpkgs=(
   "${_mingw_suff}-ucrt64-${_realname}"
   "${_mingw_suff}-mingw32-${_realname}"
   "${_mingw_suff}-mingw64-${_realname}"
+  "${_mingw_suff}-mingwarm64-${_realname}"
 )
 pkgname=("${_mingw_suff}-${_realname}" "${_targetpkgs[@]}")
 pkgver=14.0.0.r777.g38da246f8
-pkgrel=1
+pkgrel=2
 pkgdesc='MinGW-w64 CRT for cross-compiler'
 arch=('i686' 'x86_64')
 url='https://www.mingw-w64.org'
@@ -25,16 +26,29 @@ groups=("${_mingw_suff}-toolchain" "${_mingw_suff}")
 makedepends=(
   'git'
   "${_mingw_suff}-gcc"
+  "${_mingw_suff}-mingwarm64-gcc" # TODO: merge into "${_mingw_suff}-gcc"
   "${_mingw_suff}-headers"
 )
 _commit='38da246f8b5ba7bf4a8c7f01fca63febd2de53a1'
-source=("mingw-w64"::"git+https://git.code.sf.net/p/mingw-w64/mingw-w64#commit=$_commit")
-sha256sums=('d0ea6ec2d56a34e37f16274873926cea86c1159b1b910d33140f7b7bba2af661')
+options=('!strip')
+source=(
+  "mingw-w64"::"git+https://git.code.sf.net/p/mingw-w64/mingw-w64#commit=$_commit"
+  '0001-crt-stack_chk_guard.c-Fix-build-for-mingwarm64-with-.patch'
+)
+sha256sums=('d0ea6ec2d56a34e37f16274873926cea86c1159b1b910d33140f7b7bba2af661'
+            '592d92286adc3ae92e1f6d773ece80f8f7c6cfc432808febbc63810167d97cf4')
 
 pkgver() {
   cd mingw-w64
 
   git describe --long ${_commit} | sed 's/\([^-]*-g\)/r\1/;s/-/./g;s/^v//g'
+}
+
+prepare() {
+  cd mingw-w64
+
+  # Drop next update
+  patch -Np1 -i "${srcdir}/0001-crt-stack_chk_guard.c-Fix-build-for-mingwarm64-with-.patch"
 }
 
 _build() {
@@ -48,14 +62,21 @@ _build() {
     x86_64*)
       _crt_configure_args="--disable-lib32 --enable-lib64"
     ;;
+    aarch64*)
+      _crt_configure_args="--disable-lib32 --disable-lib64 --disable-libarm32 --enable-libarm64"
+    ;;
   esac
-  mkdir -p "${srcdir}/build-${_target}" && cd "${srcdir}/build-${_target}"
 
-  if [[ "${_target}" == "x86_64-w64-mingw32ucrt" ]]; then
-    _default_msvcrt=ucrt
-  else
-    _default_msvcrt=msvcrt
-  fi
+  case "${_target}" in
+    aarch64*|*ucrt*)
+      _default_msvcrt=ucrt
+    ;;
+    *)
+      _default_msvcrt=msvcrt
+    ;;
+  esac
+
+  mkdir -p "${srcdir}/build-${_target}" && cd "${srcdir}/build-${_target}"
 
   ../mingw-w64/mingw-w64-crt/configure \
     --prefix=/opt/${_target} \
@@ -78,6 +99,7 @@ build() {
       "${_mingw_suff}-ucrt64-${_realname}") _build "x86_64-w64-mingw32ucrt" ;;
       "${_mingw_suff}-mingw32-${_realname}") _build "i686-w64-mingw32" ;;
       "${_mingw_suff}-mingw64-${_realname}") _build "x86_64-w64-mingw32" ;;
+      "${_mingw_suff}-mingwarm64-${_realname}") _build "aarch64-w64-mingw32" ;;
     esac
   done
 }
@@ -113,4 +135,10 @@ package_mingw-w64-cross-mingw64-crt() {
   conflicts=("${_mingw_suff}-${_realname}<=12.0.0.r0.g819a6ec2e-1")
 
   _package "x86_64-w64-mingw32"
+}
+
+package_mingw-w64-cross-mingwarm64-crt() {
+  depends=("${_mingw_suff}-mingwarm64-headers")
+
+  _package "aarch64-w64-mingw32"
 }
