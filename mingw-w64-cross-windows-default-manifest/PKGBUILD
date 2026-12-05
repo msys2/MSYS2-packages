@@ -3,58 +3,37 @@
 _realname=windows-default-manifest
 _mingw_suff=mingw-w64-cross
 pkgbase="${_mingw_suff}-${_realname}"
-_targetpkgs=("${_mingw_suff}-ucrt64-${_realname}" "${_mingw_suff}-mingw32-${_realname}" "${_mingw_suff}-mingw64-${_realname}")
-pkgname=("${_mingw_suff}-${_realname}" "${_targetpkgs[@]}")
-groups=("${_mingw_suff}-toolchain" "${_mingw_suff}")
-pkgver=6.4
-pkgrel=5
-pkgdesc='Default Windows application manifest'
-url='https://sourceware.org/git/cygwin-apps/windows-default-manifest.git'
-arch=('i686' 'x86_64')
-license=('spdx:BSD-3-Clause')
-makedepends=('git' 'mingw-w64-cross-gcc' 'mingw-w64-cross-binutils' 'autotools')
-_GIT_TAG="release-6_4"
-options=('!strip' '!buildflags')
-source=("git://sourceware.org/git/cygwin-apps/${_realname}.git#tag=${_GIT_TAG}")
-sha256sums=('69743b1ad7e6046d95a04b9aa565e3216a570dae5ff48e615f96a08781b56aa0')
-msys2_references=(
-  'cygwin: windows-default-manifest'
+_targetpkgs=(
+  "${_mingw_suff}-ucrt64-${_realname}"
+  "${_mingw_suff}-mingw32-${_realname}"
+  "${_mingw_suff}-mingw64-${_realname}"
+  "${_mingw_suff}-mingwarm64-${_realname}"
 )
+pkgname=("${_mingw_suff}-${_realname}" "${_targetpkgs[@]}")
+pkgver=20260815
+pkgrel=1
+pkgdesc='Default Windows application manifest'
+arch=('i686' 'x86_64')
+license=('custom:Public Domain')
+groups=("${_mingw_suff}-toolchain" "${_mingw_suff}")
+makedepends=(
+  "${_mingw_suff}-gcc"
+  "${_mingw_suff}-mingwarm64-gcc" # TODO: merge into "${_mingw_suff}-gcc"
+  'python'
+)
+source=('genrc.py') # https://gist.github.com/lazka/e485d49354b39b81dae45d3848004b7d
+sha256sums=('f2bfbcd92ab28d8671dda5a1485aae150ce5d5faf4395a6a4462cacd2a6fb60a')
 
-prepare() {
-  cd ${srcdir}/${_realname}
-
-  autoreconf -fiv
-}
-
-_build() {
-  _target=$1
-  export MSYSTEM=CYGWIN
-
-  [[ -d ${srcdir}/build-${_target} ]] && rm -rf build-${_target}
-  cp -rf ${srcdir}/${_realname} ${srcdir}/build-${_target}
-  cd ${srcdir}/build-${_target}
-  ./configure \
-    --build=${CHOST} \
-    --host=${_target} \
-    --prefix=/opt/${_target}
-  make
+build() {
+  python genrc.py -o default-manifest.rc
 }
 
 _package() {
   _target=$1
-  cd ${srcdir}/build-${_target}
-  make DESTDIR=${pkgdir} install
-}
 
-build() {
-  for _pkg in "${_targetpkgs[@]}"; do
-    case "$_pkg" in
-      "${_mingw_suff}-ucrt64-${_realname}") _build "x86_64-w64-mingw32ucrt" ;;
-      "${_mingw_suff}-mingw32-${_realname}") _build "i686-w64-mingw32" ;;
-      "${_mingw_suff}-mingw64-${_realname}") _build "x86_64-w64-mingw32" ;;
-    esac
-  done
+  mkdir -p "${pkgdir}/opt/${_target}/lib"
+  ${_target}-windres --target ${_target} -i default-manifest.rc \
+    -o "${pkgdir}/opt/${_target}/lib/default-manifest.o"
 }
 
 package_mingw-w64-cross-windows-default-manifest() {
@@ -75,4 +54,8 @@ package_mingw-w64-cross-mingw32-windows-default-manifest() {
 package_mingw-w64-cross-mingw64-windows-default-manifest() {
   conflicts=("${_mingw_suff}-${_realname}<=6.4-4")
   _package "x86_64-w64-mingw32"
+}
+
+package_mingw-w64-cross-mingwarm64-windows-default-manifest() {
+  _package "aarch64-w64-mingw32"
 }
