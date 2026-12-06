@@ -12,8 +12,6 @@ DIR="$( cd "$( dirname "$0" )" && pwd )"
 mkdir artifacts
 git remote add upstream 'https://github.com/MSYS2/MSYS2-packages'
 git fetch --quiet upstream
-# reduce time required to install packages by disabling pacman's disk space checking
-sed -i 's/^CheckSpace/#CheckSpace/g' /etc/pacman.conf
 
 pacman --noconfirm -Fy
 
@@ -147,8 +145,7 @@ for package in "${packages[@]}"; do
             if [ "${#binaries[@]}" -ne 0 ]; then
                 for binary in "${binaries[@]}"; do
                     echo "${binary}:"
-                    ldd "${binary}" | GREP_COLORS="mt=1;35" grep --color=always "msys-.*\|" \
-                        || echo "        None"
+                    ntldd -M "${binary}" | grep -iv "ext-ms\|api-ms\|Windows\|HvsiFileTrust\|wpaxholder\|ngcrecovery\|AzureAttest\|PdmUtilities\|WTDSENSOR\|wtdccm\|SAMSRV\|LSASRV\|EDPCSP\|policymanagerprecheck\|dmenterprisediagnostics\|EFSCORE\|FVESKYBACKUP\|DeclaredConfiguration" || true
                 done
                 message "DLL bases for ${pkgname}"
                 rebase -i "${binaries[@]}" | GREP_COLORS="mt=1;35" grep --color=always "msys-.*\|" \
