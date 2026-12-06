@@ -3,11 +3,17 @@
 
 _realname=binutils
 _mingw_suff=mingw-w64-cross
-_targetpkgs=("${_mingw_suff}-ucrt64-${_realname}" "${_mingw_suff}-mingw32-${_realname}" "${_mingw_suff}-mingw64-${_realname}")
+pkgbase="${_mingw_suff}-${_realname}"
+_targetpkgs=(
+  "${_mingw_suff}-ucrt64-${_realname}"
+  "${_mingw_suff}-mingw32-${_realname}"
+  "${_mingw_suff}-mingw64-${_realname}"
+  "${_mingw_suff}-mingwarm64-${_realname}"
+)
 pkgname=("${_mingw_suff}-${_realname}" "${_mingw_suff}-common-${_realname}" "${_targetpkgs[@]}")
 pkgver=2.47
-pkgrel=1
-pkgdesc="A set of programs to assemble and manipulate binary and object files"
+pkgrel=2
+pkgdesc='Cross binutils for MinGW-w64'
 arch=('i686' 'x86_64')
 url="https://www.gnu.org/software/binutils/"
 msys2_references=(
@@ -16,10 +22,23 @@ msys2_references=(
 )
 license=('spdx:GPL-3.0-or-later')
 groups=("${_mingw_suff}-toolchain" "${_mingw_suff}")
-depends=("libiconv" "zlib" "libzstd" "libintl")
-checkdepends=('dejagnu' 'bc')
-makedepends=("libiconv-devel" "zlib-devel" 'autotools' 'gcc' 'libzstd-devel' 'gettext-devel' 'flex' 'bison')
-options=('!buildflags')
+depends=(
+  'libiconv'
+  'libintl'
+  'libzstd'
+  'zlib'
+)
+makedepends=(
+  'gcc'
+  'gettext-devel'
+  'libiconv-devel'
+  'libzstd-devel'
+  'zlib-devel'
+)
+checkdepends=(
+  'bc'
+  'dejagnu'
+)
 source=(https://ftp.gnu.org/gnu/binutils/binutils-${pkgver}.tar.xz{,.sig}
         0002-check-for-unusual-file-harder.patch)
 sha256sums=('154ab23b60070e8f27013c22977f1129425d67d1e8acd6e13010e617811e4cff'
@@ -38,7 +57,7 @@ apply_patch_with_msg() {
 }
 
 prepare() {
-  cd ${srcdir}/binutils-${pkgver}
+  cd "binutils-${pkgver}"
 
   apply_patch_with_msg \
     0002-check-for-unusual-file-harder.patch
@@ -46,7 +65,7 @@ prepare() {
 
 _build() {
   _target=$1
-  mkdir -p ${srcdir}/binutils-build-${_target} && cd ${srcdir}/binutils-build-${_target}
+  mkdir -p "${srcdir}/build-${_target}" && cd "${srcdir}/build-${_target}"
 
   local _conf='--enable-lto'
 
@@ -54,13 +73,14 @@ _build() {
     _conf+=' --enable-64-bit-bfd'
   fi
 
-  MSYSTEM=CYGWIN
-  ${srcdir}/binutils-${pkgver}/configure \
+  export MSYSTEM=CYGWIN
+
+  ../binutils-${pkgver}/configure \
+    --prefix=/opt \
     --build=${CHOST} \
     --host=${CHOST} \
     --target=${_target} \
     --disable-dependency-tracking \
-    --prefix=/opt \
     --disable-werror \
     --with-libiconv-prefix=/usr \
     --with-system-zlib \
@@ -71,7 +91,7 @@ _build() {
 
 _check() {
   _target=$1
-  cd ${srcdir}/binutils-build-${_target}
+  cd "${srcdir}/build-${_target}"
 
   # unset LDFLAGS as testsuite makes assumptions about which ones are active
   # do not abort on errors - manually check log files
@@ -80,14 +100,19 @@ _check() {
 
 _package() {
   _target=$1
-  cd ${srcdir}/binutils-build-${_target}
-  make DESTDIR=${pkgdir} install
+  cd "${srcdir}/build-${_target}"
+  make DESTDIR="${pkgdir}" install
   rm -rf "${pkgdir}/opt/share/info"
   rm -rf "${pkgdir}/opt/share/locale"
   rm -rf "${pkgdir}/opt/lib"
 }
 
 build() {
+  unset CC CXX
+  CFLAGS="-O2 -pipe"
+  CXXFLAGS="$CFLAGS"
+  CPPFLAGS=""
+
   for _pkg in "${_targetpkgs[@]}"; do
     case "$_pkg" in
       "${_mingw_suff}-ucrt64-${_realname}") _build "x86_64-w64-mingw32ucrt" ;;
@@ -119,7 +144,7 @@ package_mingw-w64-cross-common-binutils() {
   conflicts=("${_mingw_suff}-${_realname}<=2.43-1")
 
   _target="x86_64-w64-mingw32"
-  cd ${srcdir}/binutils-build-${_target}
+  cd ${srcdir}/build-${_target}
   make DESTDIR="${srcdir}/temp" install
 
   mkdir -p "${pkgdir}/opt/share"
@@ -144,4 +169,9 @@ package_mingw-w64-cross-mingw64-binutils() {
   conflicts=("${_mingw_suff}-${_realname}<=2.43-1")
   depends+=("${_mingw_suff}-common-${_realname}")
   _package "x86_64-w64-mingw32"
+}
+
+package_mingw-w64-cross-mingwarm64-binutils() {
+  depends+=("${_mingw_suff}-common-${_realname}")
+  _package "aarch64-w64-mingw32"
 }
