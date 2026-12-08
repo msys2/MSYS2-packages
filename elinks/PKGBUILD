@@ -1,8 +1,8 @@
 # Maintainer: Alexey Pavlov <Alexpux@gmail.com>
 
 pkgname='elinks'
-pkgver=0.20.0
-pkgrel=4
+pkgver=0.20.1
+pkgrel=1
 pkgdesc='Full-Featured Text WWW Browser (net-utils)'
 arch=('i686' 'x86_64')
 url='https://github.com/rkd77/elinks'
@@ -16,38 +16,35 @@ msys2_references=(
 license=('spdx:GPL-2.0-or-later')
 groups=('net-utils')
 depends=(
+  'brotli'
   'libbz2'
   'libexpat'
-  'libgcrypt'
-  'libgnutls'
   'libiconv'
-  'libidn'
+  'libidn2'
   'libintl'
   'liblzma'
+  'libopenssl'
   'libtre'
   'libzstd'
-  'perl'
-  'python'
   'zlib'
 )
 makedepends=(
-  'autotools'
-  'doxygen'
+  'brotli-devel'
+  'docbook-xml'
+  'docbook-xsl'
   'gcc'
   'gettext-devel'
   'groff'
   'libbz2-devel'
   'libexpat-devel'
-  'libgcrypt-devel'
-  'libgnutls-devel'
   'libiconv-devel'
-  'libidn-devel'
+  'libidn2-devel'
   'liblzma-devel'
   'libtre-devel'
   'libzstd-devel'
-  'perl-devel'
-  'python-devel'
-  'python-setuptools'
+  'meson'
+  'openssl-devel'
+  'pkgconf'
   'xmlto'
   'zlib-devel'
 )
@@ -55,45 +52,42 @@ provides=('elinks-git')
 conflicts=('elinks-git')
 replaces=('elinks-git')
 source=("${pkgname}-${pkgver}.tgz::https://github.com/rkd77/elinks/archive/v${pkgver}.tar.gz")
-sha256sums=('7067925d13297ee91dfaf5aa2e0295a3049d0d8ee5da899a7baf1f5150a6d8d4')
-
-prepare() {
-  cd "${pkgname}-${pkgver}"
-
-  ./autogen.sh
-}
+sha256sums=('956c599b8bc6dc557afd26f9e122096cf9491c313d636cff883dab882f0fc06a')
 
 build() {
   cd "${pkgname}-${pkgver}"
 
-  export MSYSTEM=CYGWIN
-  export PYTHON='/usr/bin/python3'
+  local _meson_options=(
+    --buildtype=plain
+    --prefix=/usr
+    --sysconfdir=/etc
+    -Dapidoc=false
+    -Dbacktrace=false # non-glibc platforms are missing HAVE_EXECINFO_H
+    -Dbrotli=true
+    -Dbzlib=true
+    -Dcodepoint=false
+    -Ddoc=true
+    -Dgettext=true
+    -Dgnutls=false
+    -Dgpm=false
+    -Dhtmldoc=true
+    -Dlibcss=false
+    -Dlibcurl=false
+    -Dlzma=true
+    -Dopenssl=true
+    -Dpdfdoc=false
+    -Dsftp=false
+    -Dtre=true
+    -Dtrue-color=true
+    -Dzstd=true
+  )
 
-  ./configure \
-    --prefix=/usr \
-    --sysconfdir=/etc \
-    --build="${CHOST}" \
-    --without-openssl \
-    --with-lzma \
-    --without-guile \
-    --with-perl \
-    --with-python \
-    --without-lua
-
-  make
-}
-
-check() {
-  cd "${pkgname}-${pkgver}"
-
-  make -k check
+  meson setup "build-${CARCH}" "${_meson_options[@]}"
+  meson compile -C "build-${CARCH}"
 }
 
 package() {
   cd "${pkgname}-${pkgver}"
 
-  make DESTDIR="${pkgdir}" install
-
-  rm -f "${pkgdir}/usr/share/locale/locale.alias"
-  rm -f "${pkgdir}/usr/lib/charset.alias"
+  meson install -C "build-${CARCH}" --destdir "${pkgdir}"
 }
