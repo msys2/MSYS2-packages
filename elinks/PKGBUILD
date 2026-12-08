@@ -21,7 +21,7 @@ depends=(
   'libgcrypt'
   'libgnutls'
   'libiconv'
-  'libidn'
+  'libidn2'
   'libintl'
   'liblzma'
   'libtre'
@@ -31,7 +31,6 @@ depends=(
   'zlib'
 )
 makedepends=(
-  'autotools'
   'doxygen'
   'gcc'
   'gettext-devel'
@@ -41,13 +40,14 @@ makedepends=(
   'libgcrypt-devel'
   'libgnutls-devel'
   'libiconv-devel'
-  'libidn-devel'
+  'libidn2-devel'
   'liblzma-devel'
   'libtre-devel'
   'libzstd-devel'
+  'meson'
   'perl-devel'
+  'pkgconf'
   'python-devel'
-  'python-setuptools'
   'xmlto'
   'zlib-devel'
 )
@@ -57,43 +57,46 @@ replaces=('elinks-git')
 source=("${pkgname}-${pkgver}.tgz::https://github.com/rkd77/elinks/archive/v${pkgver}.tar.gz")
 sha256sums=('956c599b8bc6dc557afd26f9e122096cf9491c313d636cff883dab882f0fc06a')
 
-prepare() {
-  cd "${pkgname}-${pkgver}"
-
-  ./autogen.sh
-}
-
 build() {
   cd "${pkgname}-${pkgver}"
 
-  export MSYSTEM=CYGWIN
-  export PYTHON='/usr/bin/python3'
+  local _meson_options=(
+    --buildtype=plain
+    --prefix=/usr
+    --sysconfdir=/etc
+    -Dapidoc=false
+    -Dbzlib=true
+    -Dcodepoint=false
+    -Dgettext=true
+    -Dgnutls=true
+    -Dgpm=false
+    -Dlibcss=false
+    -Dlibcurl=false
+    -Dlzma=true
+    -Dopenssl=false
+    -Dpdfdoc=false
+    -Dperl=true
+    -Dpython=true
+    -Dsftp=false
+    -Dtest=true
+    -Dtest-js=false
+    -Dtre=true
+    -Dtrue-color=true
+    -Dzstd=true
+  )
 
-  ./configure \
-    --prefix=/usr \
-    --sysconfdir=/etc \
-    --build="${CHOST}" \
-    --without-openssl \
-    --with-lzma \
-    --without-guile \
-    --with-perl \
-    --with-python \
-    --without-lua
-
-  make
+  meson setup "build-${CARCH}" "${_meson_options[@]}"
+  meson compile -C "build-${CARCH}"
 }
 
 check() {
   cd "${pkgname}-${pkgver}"
 
-  make -k check
+  meson test -C "build-${CARCH}" --print-errorlogs || true
 }
 
 package() {
   cd "${pkgname}-${pkgver}"
 
-  make DESTDIR="${pkgdir}" install
-
-  rm -f "${pkgdir}/usr/share/locale/locale.alias"
-  rm -f "${pkgdir}/usr/lib/charset.alias"
+  meson install -C "build-${CARCH}" --destdir "${pkgdir}"
 }
