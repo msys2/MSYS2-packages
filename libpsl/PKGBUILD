@@ -3,91 +3,85 @@
 pkgbase=libpsl
 pkgname=("${pkgbase}" "${pkgbase}-devel")
 pkgver=0.23.3
-pkgrel=1
+pkgrel=2
 pkgdesc='Public Suffix List library'
 url='https://github.com/rockdaboot/libpsl'
-msys2_repository_url='https://github.com/rockdaboot/libpsl'
 arch=('i686' 'x86_64')
+msys2_repository_url='https://github.com/rockdaboot/libpsl'
+msys2_references=(
+  'archlinux: libpsl'
+)
 license=('spdx:MIT')
-makedepends=('libxslt' 'python' 'libidn2-devel' 'publicsuffix-list' 'libunistring-devel' 'autotools' 'gcc' 'gettext-devel' 'gtk-doc')
-source=(https://github.com/rockdaboot/libpsl/releases/download/${pkgver}/${pkgname}-${pkgver}.tar.gz
-        0.16.0-install-dafsa.patch 
-        0.16.1-make-dafsa-setlocale.patch)
-sha512sums=('536abf5c713e879daf49a78813d39637c78de1cebb93be841adc0a733fc3fd708dad03acac4a5cf8d3bfd06ab2b6bf3e9b0cb7881367de1c471c4c49dab28465'
-            '42cf2d5ff3bd48fbe00d1bf5bc4e7acb0554b9fae65b941c27abf8bd8a21d2c678b78b1e356c7596fc20d17e226dc4014e36b95eb785e9beb41e43d074ef5483'
-            '36f4ae0bee8d25a55fb38b64525fa855698830310f5b7e5b3c5c96fa6799622225eab67ccfdb0e20d2092f1398563231c02aecd4bc8c042796cb471ca905fd10')
-
-# Helper macros to help make tasks easier #
-apply_patch_with_msg() {
-  for _patch in "$@"
-  do
-    msg2 "Applying $_patch"
-    patch -Nbp1 -i "${srcdir}/$_patch"
-  done
-}
-
-del_file_exists() {
-  for _fname in "$@"
-  do
-    if [ -f $_fname ] || [ -d $_fname ]; then
-      rm -rf $_fname
-    fi
-  done
-}
-# =========================================== #
+makedepends=(
+  'gcc'
+  'gettext-devel'
+  'libidn2-devel'
+  'libunistring-devel'
+  'meson'
+  'pkgconf'
+  'publicsuffix-list'
+  'python'
+)
+source=("https://github.com/rockdaboot/libpsl/releases/download/${pkgver}/${pkgbase}-${pkgver}.tar.gz")
+sha256sums=('93941f85a1e7bd593fa94f299233cb5dfc91cd144fd9a78a6ceb75001c5b03be')
 
 prepare() {
-  cd ${pkgbase}-${pkgver}
-  apply_patch_with_msg \
-    0.16.0-install-dafsa.patch \
-    0.16.1-make-dafsa-setlocale.patch
+  cd "${pkgbase}-${pkgver}"
 
-  rm -frv list
-  autoreconf -fiv
+  rm -rfv list
 }
 
 build() {
-  cd ${pkgbase}-${pkgver}
-  
-  [[ -d "${srcdir}"/build-${CARCH} ]] && rm -rf "${srcdir}"/build-${CARCH}
-  mkdir -p "${srcdir}"/build-${CARCH} && cd "${srcdir}"/build-${CARCH}
-  PYTHON=/usr/bin/python.exe ../${pkgname}-${pkgver}/configure \
+  cd "${pkgbase}-${pkgver}"
+
+  LC_CTYPE=en_US.UTF-8 \
+    meson setup "build-${CARCH}" \
+    --buildtype=plain \
     --prefix=/usr \
-    --disable-dependency-tracking \
-    --enable-shared \
-    --enable-static \
-    --enable-man \
-    --enable-builtin=libidn2 \
-    --enable-runtime=libidn2 \
-    --with-psl-file=/usr/share/publicsuffix/public_suffix_list.dat \
-    --with-psl-testfile=/usr/share/publicsuffix/test_psl.txt
-  LC_CTYPE=en_US.UTF-8 make
-  make DESTDIR="${srcdir}/dest" install
+    --default-library=both \
+    -Druntime=libidn2 \
+    -Dbuiltin=true \
+    -Dpsl_file=/usr/share/publicsuffix/public_suffix_list.dat \
+    -Dpsl_testfile=/usr/share/publicsuffix/test_psl.txt \
+    -Ddocs=false \
+    -Dtests=true
+
+  LC_CTYPE=en_US.UTF-8 meson compile -C "build-${CARCH}"
+  meson install -C "build-${CARCH}" --destdir "${srcdir}/dest"
 }
 
 check() {
-  cd "${srcdir}"/build-${CARCH}
-  make check
+  cd "${pkgbase}-${pkgver}"
+
+  meson test -C "build-${CARCH}" --print-errorlogs
 }
 
 package_libpsl() {
- pkgdesc="Public Suffix List library (runtime)"
-  depends=('libidn2' 'libunistring')
+  pkgdesc="Public Suffix List library (runtime)"
+  depends=(
+    'libidn2'
+    'libunistring'
+  )
 
-  mkdir -p ${pkgdir}/usr/bin
-  cp -f ${srcdir}/dest/usr/bin/* ${pkgdir}/usr/bin/
-  mkdir -p ${pkgdir}/usr/share/man
-  cp -rf ${srcdir}/dest/usr/share/man/man1 ${pkgdir}/usr/share/man/
-  install -Dm 644 ${srcdir}/${pkgbase}-${pkgver}/COPYING -t "${pkgdir}/usr/share/licenses/${pkgname}"
+  mkdir -p "${pkgdir}/usr/bin"
+  cp -f "${srcdir}"/dest/usr/bin/* "${pkgdir}/usr/bin/"
 
+  mkdir -p "${pkgdir}/usr/share/man"
+  cp -rf "${srcdir}/dest/usr/share/man/man1" "${pkgdir}/usr/share/man/"
+
+  install -Dm644 "${srcdir}/${pkgbase}-${pkgver}/COPYING" \
+    -t "${pkgdir}/usr/share/licenses/${pkgname}"
 }
 
 package_libpsl-devel() {
   pkgdesc="libpsl headers and libraries"
-  depends=("libpsl=${pkgver}" 'libidn2-devel' 'libunistring')
+  depends=(
+    "libpsl=${pkgver}"
+    'libidn2-devel'
+    'libunistring-devel'
+  )
 
-  mkdir -p ${pkgdir}/usr/share/man/man3
-  cp -rf ${srcdir}/dest/usr/include ${pkgdir}/usr/
-  cp -rf ${srcdir}/dest/usr/lib ${pkgdir}/usr/
-
+  mkdir -p "${pkgdir}/usr"
+  cp -rf "${srcdir}/dest/usr/include" "${pkgdir}/usr/"
+  cp -rf "${srcdir}/dest/usr/lib" "${pkgdir}/usr/"
 }
