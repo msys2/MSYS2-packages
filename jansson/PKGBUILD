@@ -3,81 +3,81 @@
 pkgbase=jansson
 pkgname=("${pkgbase}" "${pkgbase}-devel")
 pkgver=2.15.1
-pkgrel=1
+pkgrel=2
 pkgdesc='C library for encoding, decoding and manipulating JSON data'
 arch=('i686' 'x86_64')
 url='https://www.digip.org/jansson/'
 msys2_repository_url="https://github.com/akheron/jansson"
 msys2_references=(
-  "cpe: cpe:/a:jansson_project:jansson"
+  'archlinux: jansson'
+  'cpe: cpe:/a:jansson_project:jansson'
 )
 license=('spdx:MIT')
-makedepends=('autotools' 'gcc')
-source=("https://github.com/akheron/jansson/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz"{,.asc})
+makedepends=(
+  'cmake'
+  'gcc'
+  'ninja'
+)
+source=("https://github.com/akheron/jansson/releases/download/v${pkgver}/${pkgbase}-${pkgver}.tar.gz"{,.asc})
 sha256sums=('0c7114dc0b2d22a670724a1f95922029d7077c19dbf79a584cb8084d2f267f2f'
             'SKIP')
 validpgpkeys=('B5D6953E6D5059ED7ADA0F2FD3657D24D058434C') # Petri Lehtinen <petri@digip.org>
 
-# Helper macros to help make tasks easier #
-apply_patch_with_msg() {
-  for _patch in "$@"
-  do
-    msg2 "Applying $_patch"
-    patch -Nbp1 -i "${srcdir}/${_patch}"
-  done
-}
-
-del_file_exists() {
-  for _fname in "$@"
-  do
-    if [ -f $_fname ]; then
-      rm -rf $_fname
-    fi
-  done
-}
-# =========================================== #
-
-prepare() {
-  cd $srcdir/$pkgname-$pkgver
-
-  autoreconf -fiv
-}
-
 build() {
-  cd "$srcdir/$pkgname-$pkgver"
+  local -a _common_options=(
+    -G Ninja
+    -DCMAKE_BUILD_TYPE=None
+    -DCMAKE_INSTALL_PREFIX=/usr
+    -DJANSSON_BUILD_DOCS=OFF
+    -DJANSSON_EXAMPLES=OFF
+    -DJANSSON_WITHOUT_TESTS=ON
+    -DUSE_URANDOM=ON
+    -DUSE_WINDOWS_CRYPTOAPI=OFF
+  )
 
-  ./configure \
-      --build=${CHOST} \
-      --prefix=/usr \
-      --enable-static=yes \
-      --enable-shared=yes
+  # Static build
+  cmake \
+    -B "build-static-${CARCH}" \
+    -S "${pkgbase}-${pkgver}" \
+    "${_common_options[@]}" \
+    -DJANSSON_BUILD_SHARED_LIBS=OFF
 
-  make
-  make DESTDIR="${srcdir}/dest" install
+  cmake --build "build-static-${CARCH}"
+
+  # Shared build
+  cmake \
+    -B "build-shared-${CARCH}" \
+    -S "${pkgbase}-${pkgver}" \
+    "${_common_options[@]}" \
+    -DJANSSON_BUILD_SHARED_LIBS=ON
+
+  cmake --build "build-shared-${CARCH}"
+
+  DESTDIR="${srcdir}/dest" cmake --install "build-static-${CARCH}"
+  DESTDIR="${srcdir}/dest" cmake --install "build-shared-${CARCH}"
 }
 
 check() {
-  cd "$srcdir/$pkgname-$pkgver"
-
-  make check
+  cmake -DJANSSON_WITHOUT_TESTS=OFF -B "build-shared-${CARCH}" -S "${pkgbase}-${pkgver}"
+  cmake --build "build-shared-${CARCH}"
+  mkdir -p "build-shared-${CARCH}/tmp"
+  ctest --test-dir "build-shared-${CARCH}" --output-on-failure
 }
-
 
 package_jansson() {
   pkgdesc='C library for encoding, decoding and manipulating JSON data (runtime)'
 
-  mkdir -p ${pkgdir}/usr/bin
-  cp -f ${srcdir}/dest/usr/bin/*.dll ${pkgdir}/usr/bin/
-  install -Dm644 "$srcdir/$pkgname-$pkgver/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  mkdir -p "${pkgdir}/usr/bin"
+  cp -f "${srcdir}/dest/usr/bin/"*.dll "${pkgdir}/usr/bin/"
+  install -Dm644 "${srcdir}/${pkgbase}-${pkgver}/LICENSE" \
+    "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
 }
 
 package_jansson-devel() {
   pkgdesc="jansson headers and libraries"
   depends=("jansson=${pkgver}")
 
-  mkdir -p ${pkgdir}/usr/lib
-  cp -rf ${srcdir}/dest/usr/include ${pkgdir}/usr/
-  cp -rf ${srcdir}/dest/usr/lib ${pkgdir}/usr/
+  mkdir -p "${pkgdir}/usr"
+  cp -rf "${srcdir}/dest/usr/include" "${pkgdir}/usr/"
+  cp -rf "${srcdir}/dest/usr/lib" "${pkgdir}/usr/"
 }
-
-# vim:set ts=2 sw=2 et:
