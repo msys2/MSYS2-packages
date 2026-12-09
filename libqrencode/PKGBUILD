@@ -3,51 +3,85 @@
 pkgbase=libqrencode
 pkgname=('libqrencode' 'libqrencode-devel')
 pkgver=4.1.1
-pkgrel=4
+pkgrel=5
 pkgdesc="QR Code encoding library"
 arch=('i686' 'x86_64')
 url='https://fukuchi.org/works/qrencode/'
 msys2_repository_url="https://github.com/fukuchi/libqrencode"
-license=('spdx:LGPL-2.1-only')
-makedepends=(
-  'autotools'
-  'gcc'
-  'libiconv-devel'
-)
-source=("https://github.com/fukuchi/libqrencode/archive/v${pkgver}.tar.gz")
-sha256sums=('5385bc1b8c2f20f3b91d258bf8ccc8cf62023935df2d2676b5b67049f31a049c')
 msys2_references=(
   'archlinux: qrencode'
+  'cpe: cpe:/a:qrencode_project:qrencode'
 )
+license=('spdx:LGPL-2.1-only')
+makedepends=(
+  'cmake'
+  'gcc'
+  'libiconv-devel'
+  'ninja'
+)
+source=(
+  "https://github.com/fukuchi/libqrencode/archive/v${pkgver}.tar.gz"
+  "0001-cmake-install-dll-in-bindir.patch"
+)
+sha256sums=('5385bc1b8c2f20f3b91d258bf8ccc8cf62023935df2d2676b5b67049f31a049c'
+            '17de9fca4cd7849fde98a09ed1a21a9d309a1a9c25df4e22dcb870984cf3f554')
 
 prepare() {
   cd "${pkgbase}-${pkgver}"
-  ./autogen.sh
+
+  patch -Np1 -i "${srcdir}/0001-cmake-install-dll-in-bindir.patch"
 }
 
 build() {
-  mkdir -p "build-${MSYSTEM}" && cd "build-${MSYSTEM}"
+  local -a _common_options=(
+    -Wno-author
+    -G Ninja
+    -DCMAKE_BUILD_TYPE=None
+    -DCMAKE_INSTALL_PREFIX=/usr
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+    -DWITHOUT_PNG=ON
+    -DWITH_TESTS=OFF
+  )
 
-  ../${pkgbase}-${pkgver}/configure -C \
-    --prefix=/usr \
-    --with-tests
+  # Static build
+  cmake \
+    -B "build-static-${CARCH}" \
+    -S "${pkgbase}-${pkgver}" \
+    "${_common_options[@]}" \
+    -DBUILD_SHARED_LIBS=OFF \
+    -DWITH_TOOLS=OFF
 
-  make LDFLAGS="${LDFLAGS} -no-undefined"
-  make DESTDIR="${srcdir}/dest" install
+  cmake --build "build-static-${CARCH}"
+
+  # Shared build
+  cmake \
+    -B "build-shared-${CARCH}" \
+    -S "${pkgbase}-${pkgver}" \
+    "${_common_options[@]}" \
+    -DBUILD_SHARED_LIBS=ON \
+    -DWITH_TOOLS=ON
+
+  cmake --build "build-shared-${CARCH}"
+
+  DESTDIR="${srcdir}/dest" cmake --install "build-static-${CARCH}"
+  DESTDIR="${srcdir}/dest" cmake --install "build-shared-${CARCH}"
 }
 
-check () {
-  cd "build-${MSYSTEM}"
-  make check
+check() {
+  cmake -DWITH_TESTS=ON -B "build-shared-${CARCH}" -S "${pkgbase}-${pkgver}"
+  cmake --build "build-shared-${CARCH}"
+  PATH="${srcdir}/build-shared-${CARCH}:${PATH}" \
+    ctest --test-dir "build-shared-${CARCH}" --output-on-failure
 }
 
 package_libqrencode() {
   mkdir -p "${pkgdir}/usr/"
-  cp -rf dest/usr/bin "${pkgdir}/usr/"
+  cp -rf "${srcdir}/dest/usr/bin" "${pkgdir}/usr/"
 
   mkdir -p "${pkgdir}/usr/share/"
-  cp -rf dest/usr/share/man "${pkgdir}/usr/share/"
-  install -Dm644 "${pkgname}-${pkgver}/COPYING" -t "${pkgdir}/usr/share/licenses/${pkgname}/"
+  cp -rf "${srcdir}/dest/usr/share/man" "${pkgdir}/usr/share/"
+  install -Dm644 "${srcdir}/${pkgbase}-${pkgver}/COPYING" \
+    -t "${pkgdir}/usr/share/licenses/${pkgname}/"
 }
 
 package_libqrencode-devel() {
@@ -55,5 +89,6 @@ package_libqrencode-devel() {
   depends=("libqrencode=${pkgver}")
 
   mkdir -p "${pkgdir}/usr/"
-  cp -rf dest/usr/{include,lib} "${pkgdir}/usr/"
+  cp -rf "${srcdir}/dest/usr/include" "${pkgdir}/usr/"
+  cp -rf "${srcdir}/dest/usr/lib" "${pkgdir}/usr/"
 }
