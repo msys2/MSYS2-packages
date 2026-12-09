@@ -1,39 +1,59 @@
-pkgname=('cmatrix')
+pkgname='cmatrix'
 pkgver=2.0
-pkgrel=1
+pkgrel=2
 pkgdesc="A curses-based scrolling 'Matrix'-like screen"
 arch=('i686' 'x86_64')
 url="http://www.asty.org/cmatrix/"
 msys2_repository_url="https://github.com/abishekvashok/cmatrix"
+msys2_references=(
+  'archlinux: cmatrix'
+)
 license=('spdx:GPL-3.0-or-later')
 depends=('ncurses')
-makedepends=('ncurses-devel' 'make' 'autotools' 'gcc')
-source=("${pkgname}-${pkgver}.tar.gz"::"https://github.com/abishekvashok/cmatrix/archive/refs/tags/v${pkgver}.tar.gz"
-		"define_TIOCSTI.patch")
+makedepends=(
+  'cmake'
+  'gcc'
+  'ncurses-devel'
+  'ninja'
+)
+source=(
+  "${pkgname}-${pkgver}.tar.gz::https://github.com/abishekvashok/cmatrix/archive/refs/tags/v${pkgver}.tar.gz"
+  "define_TIOCSTI.patch"
+)
 sha256sums=('ad93ba39acd383696ab6a9ebbed1259ecf2d3cf9f49d6b97038c66f80749e99a'
             '70b3c94813427355490b5fad29ad8a116bae87e198033e1951ca218683317874')
 
 prepare() {
-	cd "${srcdir}/${pkgname}-${pkgver}"
+  cd "${srcdir}/${pkgname}-${pkgver}"
 
-	patch -p1 -i "${srcdir}/define_TIOCSTI.patch"
+  patch -Np1 -i "${srcdir}/define_TIOCSTI.patch"
 }
 
 build() {
-	cd "${srcdir}/${pkgname}-${pkgver}"
+  # Restore feature macros checked by configure.ac but omitted by CMakeLists.txt
+  local -a _cmake_options=(
+    -B "build-${CARCH}"
+    -S "${pkgname}-${pkgver}"
+    -Wno-author
+    -G Ninja
+    -DCMAKE_BUILD_TYPE=None
+    -DCMAKE_INSTALL_PREFIX=/usr
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+    -DCMAKE_C_FLAGS="${CFLAGS} -DHAVE_USE_DEFAULT_COLORS -DHAVE_RESIZETERM -DHAVE_WRESIZE -DHAVE_PUTENV"
+  )
 
-	autoreconf -i
-	./configure --prefix=/usr --mandir=/usr/share/man
-
-	make
+  cmake "${_cmake_options[@]}"
+  cmake --build "build-${CARCH}"
 }
 
 package() {
-	cd "${srcdir}/${pkgname}-${pkgver}"
+  DESTDIR="${pkgdir}" cmake --install "build-${CARCH}"
 
-	make DESTDIR="$pkgdir" install
+  cd "${srcdir}/${pkgname}-${pkgver}"
 
-	for i in AUTHORS NEWS COPYING README ChangeLog INSTALL; do
-		install -Dm644 $i "$pkgdir/usr/share/doc/cmatrix/$i"
-	done
+  install -Dm644 cmatrix.1 "${pkgdir}/usr/share/man/man1/cmatrix.1"
+
+  for i in AUTHORS NEWS COPYING README ChangeLog INSTALL; do
+    install -Dm644 "${i}" "${pkgdir}/usr/share/doc/cmatrix/${i}"
+  done
 }
