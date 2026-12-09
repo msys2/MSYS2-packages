@@ -1,0 +1,308 @@
+diff --git a/meson.build b/meson.build
+index 99809868..f49f9baf 100644
+--- a/meson.build
++++ b/meson.build
+@@ -12,10 +12,15 @@ rootinc = include_directories('.')
+ dep = []
+ textui_dep = []
+ need_dl_cross_link = false
++need_dl_cross_link_main = false
++dl_cross_irssi_main = []
+ # The Android environment requires that all modules are linked to each other.
+ # See https://github.com/android/ndk/issues/201
+ if host_machine.system() == 'android'
+   need_dl_cross_link = true
++elif host_machine.system() == 'cygwin'
++  need_dl_cross_link = true
++  need_dl_cross_link_main = true
+ endif
+ 
+ includedir          = get_option('includedir')
+diff --git a/src/core/modules-load.c b/src/core/modules-load.c
+index a3598c65..3be9a77c 100644
+--- a/src/core/modules-load.c
++++ b/src/core/modules-load.c
+@@ -44,8 +44,10 @@ static char *module_get_name(const char *path, int *start, int *end)
+ 	if (name == NULL)
+ 		name = path;
+ 
+-	if (strncmp(name, "lib", 3) == 0)
++	if (strncmp(name, "lib", 3) == 0 || strncmp(name, "cyg", 3) == 0)
+ 		name += 3;
++	else if (strncmp(name, "msys-", 5) == 0)
++		name += 5;
+ 
+ 	module_name = g_strdup(name);
+ 	ptr = strchr(module_name, '.');
+diff --git a/src/fe-none/meson.build b/src/fe-none/meson.build
+index 58df15f6..3b8ba8e8 100644
+--- a/src/fe-none/meson.build
++++ b/src/fe-none/meson.build
+@@ -1,12 +1,13 @@
+ # this file is part of irssi
+ 
+-executable('botti',
++fe_none_irssi = executable('botti',
+   files(
+     'irssi.c',
+   ),
+   include_directories : rootinc,
+   implicit_include_directories : false,
+   export_dynamic : true,
++  implib : true,
+   link_with : [
+     libconfig_a,
+     libcore_a,
+@@ -15,6 +16,9 @@ executable('botti',
+   install : true,
+   dependencies : dep
+ )
++if need_dl_cross_link_main
++  dl_cross_irssi_main = [ fe_none_irssi ]
++endif
+ 
+ # noinst_headers = files(
+ #   'module.h',
+diff --git a/src/fe-text/meson.build b/src/fe-text/meson.build
+index 3ceeda12..14245173 100644
+--- a/src/fe-text/meson.build
++++ b/src/fe-text/meson.build
+@@ -1,6 +1,6 @@
+ # this file is part of irssi
+ 
+-executable('irssi',
++fe_text_irssi = executable('irssi',
+   files(
+     #### terminfo_sources ####
+     'term-terminfo.c',
+@@ -31,6 +31,7 @@ executable('irssi',
+   include_directories : rootinc,
+   implicit_include_directories : false,
+   export_dynamic : true,
++  implib : true,
+   link_with : [
+     libconfig_a,
+     libcore_a,
+@@ -44,6 +45,9 @@ executable('irssi',
+   dependencies : dep
+   + textui_dep
+ )
++if need_dl_cross_link_main
++  dl_cross_irssi_main = [ fe_text_irssi ]
++endif
+ 
+ install_headers(
+   files(
+diff --git a/src/irc/meson.build b/src/irc/meson.build
+index 72abc3ce..8e4a8aa2 100644
+--- a/src/irc/meson.build
++++ b/src/irc/meson.build
+@@ -19,6 +19,3 @@ libirc_a = static_library('irc',
+   implicit_include_directories : false,
+ )
+ 
+-if want_proxy
+-  subdir('proxy')
+-endif
+diff --git a/src/irc/proxy/meson.build b/src/irc/proxy/meson.build
+index 30ac90a4..f6d14222 100644
+--- a/src/irc/proxy/meson.build
++++ b/src/irc/proxy/meson.build
+@@ -1,6 +1,6 @@
+ # this file is part of irssi
+ 
+-shared_module('irc_proxy',
++shared_library('irc_proxy',
+   files(
+     'dump.c',
+     'listen.c',
+@@ -13,6 +13,8 @@ shared_module('irc_proxy',
+   install : true,
+   install_dir : moduledir,
+   dependencies : dep,
++  override_options : ['b_lundef=false'],
++  link_with : dl_cross_irssi_main,
+ )
+ 
+ # noinst_headers = files(
+diff --git a/src/meson.build b/src/meson.build
+index dee8dc3c..60d4d5af 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -6,24 +6,21 @@ foreach s : chat_modules
+   subdir(s)
+ endforeach
+ subdir('fe-common')
+-if have_perl
+-  subdir('perl')
+-endif
+-if have_otr
+-  subdir('otr')
+-endif
+ if want_bot
+   subdir('fe-none')
+ endif
+ if want_textui
+   subdir('fe-text')
+ endif
++if want_proxy
++  subdir('irc/proxy')
++endif
++if have_perl
++  subdir('perl')
++endif
++if have_otr
++  subdir('otr')
++endif
+ if want_fuzzer
+   subdir('fe-fuzz')
+ endif
+-
+-install_headers(
+-  files(
+-    'common.h'
+-  ),
+-  subdir : incdir / 'src')
+diff --git a/src/otr/meson.build b/src/otr/meson.build
+index 5b7d256f..13b564ea 100644
+--- a/src/otr/meson.build
++++ b/src/otr/meson.build
+@@ -1,6 +1,6 @@
+ # this file is part of irssi
+ 
+-shared_module('otr_core',
++shared_library('otr_core',
+   files(
+     'key.c',
+     'otr-fe.c',
+@@ -15,6 +15,7 @@ shared_module('otr_core',
+   install : true,
+   install_dir : moduledir,
+   dependencies : dep,
++  override_options : ['b_lundef=false'],
+ )
+ 
+ # noinst_headers = files(
+diff --git a/src/perl/common/meson.build b/src/perl/common/meson.build
+index 4162756b..0f3f3bb5 100644
+--- a/src/perl/common/meson.build
++++ b/src/perl/common/meson.build
+@@ -1,5 +1,5 @@
+ 
+-libperl_Irssi_a = shared_module('Irssi',
++shared_library('Irssi',
+   [ xsubpp.process(
+     files(
+       'Channel.xs',
+@@ -26,7 +26,8 @@ libperl_Irssi_a = shared_module('Irssi',
+   include_directories : rootinc,
+   implicit_include_directories : true,
+   dependencies : dep + [ perl_dep ],
+-  link_with : dl_cross_perl_core,
++  link_with : dl_cross_perl_core + dl_cross_irssi_main,
++  override_options : ['b_lundef=false'],
+ )
+ 
+ install_headers(
+diff --git a/src/perl/irc/meson.build b/src/perl/irc/meson.build
+index c83d4b49..af846eaa 100644
+--- a/src/perl/irc/meson.build
++++ b/src/perl/irc/meson.build
+@@ -1,4 +1,4 @@
+-libperl_Irssi_Irc_a = shared_module('Irc',
++shared_library('Irc',
+   [ xsubpp.process(
+     files(
+       'Channel.xs',
+@@ -27,7 +27,8 @@ libperl_Irssi_Irc_a = shared_module('Irc',
+   include_directories : rootinc,
+   implicit_include_directories : true,
+   dependencies : dep + [ perl_dep ],
+-  link_with : dl_cross_perl_core,
++  link_with : dl_cross_perl_core + dl_cross_irssi_main,
++  override_options : ['b_lundef=false'],
+ )
+ 
+ install_headers(
+diff --git a/src/perl/meson.build b/src/perl/meson.build
+index 0ae1ec26..640d1ffa 100644
+--- a/src/perl/meson.build
++++ b/src/perl/meson.build
+@@ -17,7 +17,7 @@ irssi_core_pl_h = custom_target('irssi-core.pl.h',
+ # required as of Meson 0.58.0
+ generated_files_inc = include_directories('.')
+ 
+-libperl_core_a = shared_module('perl_core',
++libperl_core_a = shared_library('perl_core',
+   files(
+     'perl-common.c',
+     'perl-core.c',
+@@ -40,7 +40,8 @@ libperl_core_a = shared_module('perl_core',
+   install_rpath : perl_rpath,
+   build_rpath : perl_rpath,
+   dependencies : dep_cflagsonly + [ perl_dep ] + dl_cross_dep,
+-  override_options : ['b_asneeded=false'],
++  override_options : ['b_asneeded=false', 'b_lundef=false'],
++  link_with : dl_cross_irssi_main,
+ )
+ 
+ dl_cross_perl_core = []
+@@ -48,7 +49,7 @@ if need_dl_cross_link
+   dl_cross_perl_core += libperl_core_a
+ endif
+ 
+-libfe_perl_a = shared_module('fe_perl',
++shared_library('fe_perl',
+   files(
+     'module-formats.c',
+     'perl-fe.c',
+@@ -62,7 +63,8 @@ libfe_perl_a = shared_module('fe_perl',
+   install : true,
+   install_dir : moduledir,
+   dependencies : dep,
+-  link_with : dl_cross_perl_core,
++  link_with : dl_cross_perl_core + dl_cross_irssi_main,
++  override_options : ['b_lundef=false'],
+ )
+ 
+ subdir('common')
+diff --git a/src/perl/textui/meson.build b/src/perl/textui/meson.build
+index 429e988e..b7d769c5 100644
+--- a/src/perl/textui/meson.build
++++ b/src/perl/textui/meson.build
+@@ -1,4 +1,4 @@
+-libperl_Irssi_TextUI_a = shared_module('TextUI',
++shared_library('TextUI',
+   [ xsubpp.process(
+     files(
+       'Statusbar.xs',
+@@ -23,7 +23,8 @@ libperl_Irssi_TextUI_a = shared_module('TextUI',
+   include_directories : rootinc,
+   implicit_include_directories : true,
+   dependencies : dep + [ perl_dep ],
+-  link_with : dl_cross_perl_core,
++  link_with : dl_cross_perl_core + dl_cross_irssi_main,
++  override_options : ['b_lundef=false'],
+ )
+ 
+ install_headers(
+diff --git a/src/perl/ui/meson.build b/src/perl/ui/meson.build
+index 26ef42eb..a6e5c93c 100644
+--- a/src/perl/ui/meson.build
++++ b/src/perl/ui/meson.build
+@@ -1,4 +1,4 @@
+-libperl_Irssi_UI_a = shared_module('UI',
++shared_library('UI',
+   [ xsubpp.process(
+     files(
+       'Formats.xs',
+@@ -21,7 +21,8 @@ libperl_Irssi_UI_a = shared_module('UI',
+   include_directories : rootinc,
+   implicit_include_directories : true,
+   dependencies : dep + [ perl_dep ],
+-  link_with : dl_cross_perl_core,
++  link_with : dl_cross_perl_core + dl_cross_irssi_main,
++  override_options : ['b_lundef=false'],
+ )
+ 
+ install_headers(
