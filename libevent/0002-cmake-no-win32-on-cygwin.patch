@@ -1,0 +1,83 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -331,7 +331,7 @@
+     )
+ endif()
+ 
+-if (MINGW OR CYGWIN)
++if (MINGW)
+     set(WIN32 TRUE)
+ endif()
+ 
+--- a/cmake/AddEventLibrary.cmake
++++ b/cmake/AddEventLibrary.cmake
+@@ -20,12 +20,12 @@
+ 
+     set(LIBS         "")
+     foreach (LIB ${LIB_PLATFORM})
+-        set(LIBS "${LIBS} -L${LIB}")
++        set(LIBS "${LIBS} -l${LIB}")
+     endforeach()
+ 
+     set(OPENSSL_LIBS "")
+     foreach(LIB ${OPENSSL_LIBRARIES})
+-        set(OPENSSL_LIBS "${OPENSSL_LIBS} -L${LIB}")
++        set(OPENSSL_LIBS "${OPENSSL_LIBS} ${LIB}")
+     endforeach()
+ 
+     configure_file("lib${LIB_NAME}.pc.in" "lib${LIB_NAME}.pc" @ONLY)
+@@ -42,7 +42,7 @@
+         install(TARGETS "${LIB_NAME}_${TYPE}"
+             LIBRARY DESTINATION "lib" COMPONENT lib
+             ARCHIVE DESTINATION "lib" COMPONENT lib
+-            RUNTIME DESTINATION "lib" COMPONENT lib
++            RUNTIME DESTINATION "bin" COMPONENT lib
+             COMPONENT dev
+         )
+     else()
+@@ -69,7 +69,7 @@
+             EXPORT LibeventTargets-${TYPE}
+             LIBRARY DESTINATION "lib" COMPONENT lib
+             ARCHIVE DESTINATION "lib" COMPONENT lib
+-            RUNTIME DESTINATION "lib" COMPONENT lib
++            RUNTIME DESTINATION "bin" COMPONENT lib
+             COMPONENT dev
+         )
+     endif()
+@@ -152,17 +152,26 @@
+                 OUTPUT_NAME "${LIB_NAME}-${EVENT_PACKAGE_RELEASE}.${CURRENT_MINUS_AGE}"
+                 INSTALL_NAME_DIR "${CMAKE_INSTALL_PREFIX}/lib"
+                 LINK_FLAGS "-compatibility_version ${COMPATIBILITY_VERSION} -current_version ${COMPATIBILITY_VERSION}.${EVENT_ABI_LIBVERSION_REVISION}")
++        elseif (CYGWIN)
++            math(EXPR CURRENT_MINUS_AGE "${EVENT_ABI_LIBVERSION_CURRENT}-${EVENT_ABI_LIBVERSION_AGE}")
++            string(REPLACE "." "-" EVENT_PACKAGE_RELEASE_DASH "${EVENT_PACKAGE_RELEASE}")
++            set_target_properties(
++                "${LIB_NAME}_shared" PROPERTIES
++                RUNTIME_OUTPUT_NAME "${LIB_NAME}-${EVENT_PACKAGE_RELEASE_DASH}"
++                ARCHIVE_OUTPUT_NAME "${LIB_NAME}"
++                VERSION "${CURRENT_MINUS_AGE}.${EVENT_ABI_LIBVERSION_AGE}.${EVENT_ABI_LIBVERSION_REVISION}"
++                SOVERSION "${CURRENT_MINUS_AGE}")
+         else()
+             math(EXPR CURRENT_MINUS_AGE "${EVENT_ABI_LIBVERSION_CURRENT}-${EVENT_ABI_LIBVERSION_AGE}")
+             set_target_properties(
+                 "${LIB_NAME}_shared" PROPERTIES
+                 OUTPUT_NAME "${LIB_NAME}-${EVENT_PACKAGE_RELEASE}"
+                 VERSION "${CURRENT_MINUS_AGE}.${EVENT_ABI_LIBVERSION_AGE}.${EVENT_ABI_LIBVERSION_REVISION}"
+                 SOVERSION "${CURRENT_MINUS_AGE}"
+                 INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/lib")
+         endif()
+ 
+-        if (NOT WIN32)
++        if (NOT WIN32 AND NOT CYGWIN)
+             set(LIB_LINK_NAME
+                 "${CMAKE_SHARED_LIBRARY_PREFIX}${LIB_NAME}${CMAKE_SHARED_LIBRARY_SUFFIX}")
+ 
+@@ -178,7 +187,7 @@
+ 
+         set(ADD_EVENT_LIBRARY_INTERFACE "${LIB_NAME}_shared")
+ 
+-        if (NOT WIN32)
++        if (NOT WIN32 AND NOT CYGWIN)
+             install(FILES
+                 "$<TARGET_FILE_DIR:${LIB_NAME}_shared>/${LIB_LINK_NAME}"
+                 DESTINATION "lib"
