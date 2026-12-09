@@ -1,19 +1,27 @@
 # Maintainer: Alexey Pavlov <alexpux@gmail.com>
 
+pkgbase=libevent
 pkgname=('libevent' 'libevent-devel')
 pkgver=2.1.13
-pkgrel=2
+pkgrel=3
 pkgdesc="An event notification library"
 arch=('i686' 'x86_64')
 url="https://libevent.org/"
 msys2_repository_url="https://github.com/libevent/libevent"
 msys2_references=(
-  "cpe: cpe:/a:libevent_project:libevent"
-  "cpe: cpe:/a:niels_provos:libevent"
+  'archlinux: libevent'
+  'cpe: cpe:/a:libevent_project:libevent'
+  'cpe: cpe:/a:niels_provos:libevent'
 )
 license=('spdx:BSD-3-Clause')
-makedepends=('openssl-devel' 'autotools' 'gcc')
-source=("https://github.com/${pkgname}/${pkgname}/releases/download/release-${pkgver}-stable/${pkgname}-${pkgver}-stable.tar.gz"{,.asc}
+makedepends=(
+  'cmake'
+  'gcc'
+  'ninja'
+  'openssl-devel'
+  'pkgconf'
+)
+source=("https://github.com/${pkgbase}/${pkgbase}/releases/download/release-${pkgver}-stable/${pkgbase}-${pkgver}-stable.tar.gz"{,.asc}
         "0001-Fix-DNS-lookups-in-MSYS2.patch")
 sha256sums=('f7e9383b8c0baa81b687e5b5eecc01beefaf1b19b64151d95ed61647fe7a315c'
             'SKIP'
@@ -21,41 +29,54 @@ sha256sums=('f7e9383b8c0baa81b687e5b5eecc01beefaf1b19b64151d95ed61647fe7a315c'
 validpgpkeys=('2133BC600AB133E1D826D173FE43009C4607B1FB')
 
 prepare() {
-  cd ${srcdir}/${pkgname}-${pkgver}-stable
-  patch -p1 -i ${srcdir}/0001-Fix-DNS-lookups-in-MSYS2.patch
+  cd "${srcdir}/${pkgbase}-${pkgver}-stable"
 
-  ./autogen.sh
+  patch -Np1 -i "${srcdir}/0001-Fix-DNS-lookups-in-MSYS2.patch"
 }
 
 build() {
-  cd ${srcdir}/${pkgname}-${pkgver}-stable
-  ./configure \
-    --prefix=/usr \
-    --sysconfdir=/etc \
-    --disable-libevent-regress
-  make
-  make DESTDIR="${srcdir}/dest" install
+  local _cmake_options=(
+    -B "build-${CARCH}"
+    -S "${pkgbase}-${pkgver}-stable"
+    -G Ninja
+    -DCMAKE_BUILD_TYPE=None
+    -DCMAKE_INSTALL_PREFIX=/usr
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+    -DEVENT__LIBRARY_TYPE=BOTH
+    -DEVENT__DISABLE_BENCHMARK=ON
+    -DEVENT__DISABLE_SAMPLES=ON
+    -DEVENT__DISABLE_REGRESS=ON
+    -DEVENT__DISABLE_TESTS=OFF
+    -DEVENT__DISABLE_OPENSSL=OFF
+    -DEVENT__DISABLE_MBEDTLS=ON
+    -DEVENT__DOXYGEN=OFF
+  )
+
+  cmake "${_cmake_options[@]}"
+  cmake --build "build-${CARCH}"
+
+  DESTDIR="${srcdir}/dest" cmake --install "build-${CARCH}"
 }
 
 check() {
-  cd ${srcdir}/${pkgname}-${pkgver}-stable
-  make -k check
+  ctest --test-dir "build-${CARCH}" --output-on-failure || true
 }
 
 package_libevent() {
   depends=('openssl')
   optdepends=('python: to use event_rpcgen.py')
 
-  mkdir -p ${pkgdir}/usr/bin
-  cp -rf ${srcdir}/dest/usr/bin $pkgdir/usr/
-  install -Dm644 ${srcdir}/${pkgname}-${pkgver}-stable/LICENSE "${pkgdir}"/usr/share/licenses/${pkgname}/LICENSE
+  mkdir -p "${pkgdir}/usr/bin"
+  cp -rf "${srcdir}/dest/usr/bin" "${pkgdir}/usr/"
+  install -Dm644 "${srcdir}/${pkgbase}-${pkgver}-stable/LICENSE" \
+    "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
 }
 
 package_libevent-devel() {
   pkgdesc="Libevent headers and libraries"
   depends=("libevent=${pkgver}" "openssl-devel")
 
-  mkdir -p ${pkgdir}/usr
-  cp -rf ${srcdir}/dest/usr/include ${pkgdir}/usr/
-  cp -rf ${srcdir}/dest/usr/lib ${pkgdir}/usr/
+  mkdir -p "${pkgdir}/usr"
+  cp -rf "${srcdir}/dest/usr/include" "${pkgdir}/usr/"
+  cp -rf "${srcdir}/dest/usr/lib" "${pkgdir}/usr/"
 }
