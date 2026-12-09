@@ -33,45 +33,31 @@ prepare() {
 }
 
 build() {
-  local -a _common_options=(
+  local -a _cmake_options=(
+    -B "build-${CARCH}"
+    -S "${pkgbase}-${pkgver}"
     -Wno-author
     -G Ninja
     -DCMAKE_BUILD_TYPE=None
     -DCMAKE_INSTALL_PREFIX=/usr
     -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+    -DBUILD_SHARED_LIBS=ON
     -DWITHOUT_PNG=ON
+    -DWITH_TOOLS=ON
     -DWITH_TESTS=OFF
   )
 
-  # Static build
-  cmake \
-    -B "build-static-${CARCH}" \
-    -S "${pkgbase}-${pkgver}" \
-    "${_common_options[@]}" \
-    -DBUILD_SHARED_LIBS=OFF \
-    -DWITH_TOOLS=OFF
+  cmake "${_cmake_options[@]}"
+  cmake --build "build-${CARCH}"
 
-  cmake --build "build-static-${CARCH}"
-
-  # Shared build
-  cmake \
-    -B "build-shared-${CARCH}" \
-    -S "${pkgbase}-${pkgver}" \
-    "${_common_options[@]}" \
-    -DBUILD_SHARED_LIBS=ON \
-    -DWITH_TOOLS=ON
-
-  cmake --build "build-shared-${CARCH}"
-
-  DESTDIR="${srcdir}/dest" cmake --install "build-static-${CARCH}"
-  DESTDIR="${srcdir}/dest" cmake --install "build-shared-${CARCH}"
+  DESTDIR="${srcdir}/dest" cmake --install "build-${CARCH}"
 }
 
 check() {
-  cmake -DWITH_TESTS=ON -B "build-shared-${CARCH}" -S "${pkgbase}-${pkgver}"
-  cmake --build "build-shared-${CARCH}"
-  PATH="${srcdir}/build-shared-${CARCH}:${PATH}" \
-    ctest --test-dir "build-shared-${CARCH}" --output-on-failure
+  cmake -DWITH_TESTS=ON -B "build-${CARCH}" -S "${pkgbase}-${pkgver}"
+  cmake --build "build-${CARCH}"
+  PATH="${srcdir}/build-${CARCH}:${PATH}" \
+    ctest --test-dir "build-${CARCH}" --output-on-failure
 }
 
 package_libqrencode() {
