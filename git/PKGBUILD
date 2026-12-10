@@ -3,7 +3,7 @@
 
 pkgname=git
 pkgver=2.56.1
-pkgrel=1
+pkgrel=2
 pkgdesc="The fast distributed version control system"
 arch=('i686' 'x86_64')
 url="https://git-scm.com/"
@@ -18,57 +18,56 @@ msys2_ignore_vulnerabilities=(
 )
 license=('spdx:GPL-2.0-only')
 groups=('VCS')
-depends=('curl'
-         #'info'
-         'libpcre2_8'
-         'libexpat'
-         'libintl'
-         'nano'
-         'openssh'
-         'openssl'
-         'perl-error'
-         'perl>=5.14.0'
-         'perl-authen-sasl'
-         'perl-libwww'
-         'perl-mime-tools'
-         'perl-net-smtp-ssl'
-         'perl-termreadkey')
-makedepends=('asciidoc'
-             'autotools'
-             'docbook-xml'
-             'docbook-xsl'
-             #'docbook2x'
-             'gcc'
-             'less'
-             'libexpat-devel'
-             'libcurl-devel'
-             'libiconv-devel'
-             'gettext-devel'
-             'pcre2-devel'
-             'python'
-             'rsync'
-             'rust'
-             #'texinfo'
-             'xmlto')
-optdepends=(#'tk: gitk and git gui'
-            'python: various helper scripts'
-            'subversion: git svn'
-            'aspell: spell checking in git gui'
-            #'cvsps: git cvsimport'
-            )
-replaces=('git-core')
-provides=('git-core')
-#options=('debug' '!strip')
-source=("${pkgname}-${pkgver}.tar.gz"::https://github.com/git/git/archive/v${pkgver}.tar.gz
-        1.7.9-cygwin.patch
-        git-1.8.4-msys2.patch
-        git-2.3.5-mingw-pwd.patch
-        git-2.8.2-Cygwin-Allow-DOS-paths.patch
-        git-tcsh-completion-fixes.patch
-        git-2.43.0-git-gui.patch
-        0001-aspell.patch)
+depends=(
+  'curl'
+  'libpcre2_8'
+  'libexpat'
+  'libintl'
+  'nano'
+  'openssh'
+  'openssl'
+  'perl-error'
+  'perl>=5.14.0'
+  'perl-authen-sasl'
+  'perl-libwww'
+  'perl-mime-tools'
+  'perl-net-smtp-ssl'
+  'perl-termreadkey'
+)
+makedepends=(
+  'asciidoc'
+  'autotools'
+  'docbook-xml'
+  'docbook-xsl'
+  'gcc'
+  'less'
+  'libexpat-devel'
+  'libcurl-devel'
+  'libiconv-devel'
+  'gettext-devel'
+  'pcre2-devel'
+  'python'
+  'rsync'
+  'rust'
+  'xmlto'
+)
+optdepends=(
+  #'tk: gitk and git gui'
+  'python: various helper scripts'
+  'subversion: git svn'
+  'aspell: spell checking in git gui'
+  #'cvsps: git cvsimport'
+)
+source=(
+  "https://github.com/git/git/archive/v${pkgver}.tar.gz"
+  'git-1.8.4-msys2.patch'
+  'git-2.3.5-mingw-pwd.patch'
+  'git-2.8.2-Cygwin-Allow-DOS-paths.patch'
+  'git-tcsh-completion-fixes.patch'
+  'git-2.43.0-git-gui.patch'
+  '0001-aspell.patch'
+)
 sha256sums=('7352791502f1b9745e7414e15e4ae9b7bb4773428b9a1b4f7beb3fdd1073aba4'
-            '32baa705d76789d82316a1325e61c9a261114eaa9814dca9c05683bf63069dea'
             '9bc4da5022c5004c4c5b45417b25c6636ddf0ac338574a624c2c775d4394546d'
             '336159815092f503e0254ebbbea2b637ffc09a36217c4c644167b86852568272'
             '148a2c45de2c8bb2dfffc96bd40523f860a4b13f4e661609636158b7b3bc930b'
@@ -86,9 +85,9 @@ apply_patch_with_msg() {
 }
 
 prepare() {
-  cd "${srcdir}/${pkgname}-${pkgver}"
+  cd "${pkgname}-${pkgver}"
 
-  rm -f compat/win32/git.manifest compat/win32/resource.rc
+  rm -vf compat/win32/git.manifest compat/win32/resource.rc
   apply_patch_with_msg \
     git-1.8.4-msys2.patch \
     git-2.3.5-mingw-pwd.patch \
@@ -104,15 +103,20 @@ prepare() {
   # so force cygwin variant for now
   apply_patch_with_msg 0001-aspell.patch
 
+  # Remove *.orig files
+  find -type f -name "*.orig" -exec rm -vf {} \;
+
   make configure
 }
 
+# TODO: find out whether this is really needed
+export PYTHON_PATH='/usr/bin/python'
+
 build() {
-  export PYTHON_PATH='/usr/bin/python'
-  cd "${srcdir}/${pkgname}-${pkgver}"
+  cd "${pkgname}-${pkgver}"
+
 
   ./configure \
-    --build=${CHOST} \
     --prefix=/usr \
     --sysconfdir=/etc \
     --libexecdir=/usr/lib \
@@ -122,16 +126,14 @@ build() {
     --mandir=/usr/share/man
 
   make INSTALLDIRS=vendor WITH_RUST=1 all
-  make -j1 man
-  #make -j1 info
+  make man
   make -C contrib/subtree prefix=/usr all
 }
 
 check() {
-  export PYTHON_PATH='/usr/bin/python'
-  cd "${srcdir}/${pkgname}-${pkgver}"
-  local jobs
-  jobs=$(expr "$MAKEFLAGS" : '.*\(-j[0-9]*\).*')
+  cd "${pkgname}-${pkgver}"
+
+  local jobs=$(expr "$MAKEFLAGS" : '.*\(-j[0-9]*\).*')
   mkdir -p /tmp/git-test
   # We used to use this, but silly git regressions:
   #GIT_TEST_OPTS="--root=/dev/shm/" \
@@ -145,30 +147,26 @@ check() {
 }
 
 package() {
-  export PYTHON_PATH='/usr/bin/python'
-  cd "${srcdir}/${pkgname}-${pkgver}"
-  make INSTALLDIRS=vendor DESTDIR="$pkgdir" install
+  cd "${pkgname}-${pkgver}"
+
+  make INSTALLDIRS=vendor DESTDIR="${pkgdir}" install
   make INSTALLDIRS=vendor DESTDIR="${pkgdir}" install-man
-  #make INSTALLDIRS=vendor DESTDIR="${pkgdir}" install-info
 
   # bash completion
-  mkdir -p "${pkgdir}"/usr/share/bash-completion/completions/
-  install -m644 ./contrib/completion/git-completion.bash "${pkgdir}"/usr/share/bash-completion/completions/git
+  install -Dm644 contrib/completion/git-completion.bash "${pkgdir}/usr/share/bash-completion/completions/git"
+
   # fancy git prompt
-  mkdir -p "${pkgdir}"/usr/share/git/
-  install -m644 ./contrib/completion/git-prompt.sh "${pkgdir}"/usr/share/git/git-prompt.sh
+  install -Dm644 contrib/completion/git-prompt.sh -t "${pkgdir}/usr/share/git/"
+
   # subtree installation
   sed "s|libexec/git-core|lib/git-core|" -i contrib/subtree/Makefile
   make -C contrib/subtree prefix=/usr DESTDIR="${pkgdir}" install
 
   # the rest of the contrib stuff
-  cp -a ./contrib/* ${pkgdir}/usr/share/git/
+  cp -a contrib/* "${pkgdir}/usr/share/git/"
 
   # scripts are for python
   sed -i 's|#![ ]*/usr/bin/env python$|#!/usr/bin/python|' \
     $(find "${pkgdir}" -name '*.py') \
     "${pkgdir}"/usr/lib/git-core/git-p4
-
-  # Remove *.orig files
-  find "${pkgdir}/usr" -type f -name "*.orig" -exec rm -f {} \;
 }
