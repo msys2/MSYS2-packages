@@ -3,7 +3,7 @@
 pkgbase=curl
 pkgname=('curl' 'libcurl' 'libcurl-devel')
 pkgver=8.24.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Multi-protocol file transfer utility"
 arch=('i686' 'x86_64')
 url="https://curl.se/"
@@ -16,87 +16,150 @@ msys2_references=(
   "cpe: cpe:/a:libcurl:libcurl"
 )
 license=('spdx:MIT')
-depends=('ca-certificates')
-makedepends=('brotli-devel' 'libidn2-devel' 'autotools' 'libnghttp3-devel' 'libngtcp2-devel'
-             'libunistring-devel' 'libnghttp2-devel' 'libpsl-devel' 'libssh2-devel' 'openssl-devel' 'zlib-devel' 'libzstd-devel' 'gcc')
-source=("https://github.com/curl/curl/releases/download/${pkgbase}-${pkgver//./_}/${pkgbase}-${pkgver}.tar.xz"{,.asc}
-        0001-wcurl-force-cygwin-curl.patch)
+makedepends=(
+  'cmake'
+  'ninja'
+  'gcc'
+  'brotli-devel'
+  'libidn2-devel'
+  'libnghttp2-devel'
+  'libnghttp3-devel'
+  'libngtcp2-devel'
+  'libpsl-devel'
+  'libssh2-devel'
+  'libzstd-devel'
+  'openssl-devel'
+  'zlib-devel'
+)
+source=(
+  "${msys2_repository_url}/releases/download/${pkgbase}-${pkgver//./_}/${pkgbase}-${pkgver}.tar.xz"{,.asc}
+  '0001-wcurl-force-cygwin-curl.patch'
+  '0002-fix-dll-prefix.patch'
+)
 sha256sums=('fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174'
             'SKIP'
-            '2dc51428fac6c2332682e61f5c6b30be0f22217f66ea6e272842abe0559278a9')
+            '2dc51428fac6c2332682e61f5c6b30be0f22217f66ea6e272842abe0559278a9'
+            '3735e580bad2efb510337da13a228841043ed5ebb829d762a9bfcb2d1b99a397')
 validpgpkeys=('27EDEAF22F3ABCEB50DB9A125CC908FDB71E12C2')   # Daniel Stenberg
 
 prepare() {
   cd "${pkgname}-${pkgver}"
-  patch -p1 -i ${srcdir}/0001-wcurl-force-cygwin-curl.patch
 
-  autoreconf -fiv
+  patch -Np1 -i "${srcdir}/0001-wcurl-force-cygwin-curl.patch"
+  patch -Np1 -i "${srcdir}/0002-fix-dll-prefix.patch"
 }
 
 build() {
-  cd "${pkgname}-${pkgver}"
-
-  declare -a extra_config
-  if check_option "debug" "y"; then
-    extra_config+=("--enable-debug")
+  declare -a _cmake_opts=(
+    -Wno-author
+    -GNinja
+    -DBUILD_TESTING=OFF
+    -DBUILD_EXAMPLES=OFF
+    -DCMAKE_INSTALL_PREFIX=/usr
+    -DCMAKE_UNITY_BUILD=ON
+    -DCURL_BROTLI=ON
+    -DCURL_CA_BUNDLE=/usr/ssl/certs/ca-bundle.crt
+    -DCURL_DEFAULT_SSL_BACKEND=openssl
+    -DCURL_USE_LIBSSH2=ON
+    -DCURL_USE_OPENSSL=ON
+    -DCURL_ZLIB=ON
+    -DCURL_ZSTD=ON
+    -DUSE_NGHTTP2=ON
+    -DUSE_NGTCP2=ON
+    -DUSE_LIBIDN2=ON
+    -S "${pkgbase}-${pkgver}"
+  )
+  if check_option "debug" "n"; then
+    _cmake_opts+=("-DCMAKE_BUILD_TYPE=Release")
+  else
+    _cmake_opts+=("-DCMAKE_BUILD_TYPE=Debug" "-DENABLE_DEBUG=ON")
   fi
 
-  ./configure \
-    --build=${CHOST} \
-    --prefix=/usr \
-    --enable-shared \
-    --enable-static \
-    "${extra_config[@]}" \
-    --enable-optimize \
-    --enable-ipv6 \
-    --disable-ares \
-    --with-brotli \
-    --without-gssapi \
-    --with-libidn2 \
-    --without-librtmp \
-    --with-libssh2 \
-    --with-openssl \
-    --with-nghttp3 \
-    --with-ngtcp2 \
-    --with-zlib \
-    --with-libpsl \
-    --with-ca-bundle=/usr/ssl/certs/ca-bundle.crt
+  msg2 "Building static library"
+  CFLAGS+=" -DNGHTTP2_STATICLIB -DNGHTTP3_STATICLIB -DNGTCP2_STATICLIB" \
+  cmake \
+    "${_cmake_opts[@]}" \
+    -DBUILD_SHARED_LIBS=OFF \
+    -DBUILD_STATIC_LIBS=ON \
+    -DBUILD_CURL_EXE=OFF \
+    -DBUILD_LIBCURL_DOCS=OFF \
+    -DBUILD_MISC_DOCS=OFF \
+    -B "build-${MSYSTEM}-static"
 
-  make
-  make DESTDIR="${srcdir}/dest" install
+  cmake --build "build-${MSYSTEM}-static"
+
+  msg2 "Building shared library"
+  cmake \
+    "${_cmake_opts[@]}" \
+    -DBUILD_SHARED_LIBS=ON \
+    -DBUILD_STATIC_LIBS=OFF \
+    -DCMAKE_DLL_NAME_WITH_SOVERSION=ON \
+    -B "build-${MSYSTEM}-shared"
+
+  cmake --build "build-${MSYSTEM}-shared"
+
+  mkdir -p dest
+  DESTDIR="${srcdir}/dest" cmake --install "build-${MSYSTEM}-static"
+  DESTDIR="${srcdir}/dest" cmake --install "build-${MSYSTEM}-shared"
 }
 
 package_curl() {
-  depends=('ca-certificates' 'libcurl' 'libnghttp3' 'libngtcp2'
-           'libunistring' 'libnghttp2' 'libpsl' 'openssl' 'zlib')
+  depends=(
+    "libcurl=${pkgver}-${pkgrel}"
+    'ca-certificates'
+    'zlib'
+  )
   replaces=('wcurl')
   provides=('wcurl')
   conflicts=('wcurl')
 
-  mkdir -p ${pkgdir}/usr/bin
-  cp -f ${srcdir}/dest/usr/bin/*.exe ${pkgdir}/usr/bin/
-  cp ${srcdir}/dest/usr/bin/wcurl ${pkgdir}/usr/bin/
-  cp -rf ${srcdir}/dest/usr/share ${pkgdir}/usr/
+  mkdir -p "${pkgdir}/usr/bin"
+  cp -f dest/usr/bin/*.exe "${pkgdir}/usr/bin/"
+  cp dest/usr/bin/wcurl "${pkgdir}/usr/bin/"
+  cp -rf dest/usr/share "${pkgdir}/usr/"
 
-  install -Dm644 ${srcdir}/${pkgname}-${pkgver}/COPYING "${pkgdir}/usr/share/licenses/${pkgname}/COPYING"
+  install -Dm644 "${pkgname}-${pkgver}/COPYING" -t "${pkgdir}/usr/share/licenses/${pkgname}/"
 }
 
 package_libcurl() {
   pkgdesc="Multi-protocol file transfer library (runtime)"
-  depends=('brotli' 'ca-certificates' 'libidn2' 'libnghttp3' 'libngtcp2'
-          'libunistring' 'libnghttp2' 'libpsl' 'libssh2' 'openssl' 'zlib' 'libzstd')
-  mkdir -p ${pkgdir}/usr/bin
-  cp -f ${srcdir}/dest/usr/bin/*.dll ${pkgdir}/usr/bin/
+  depends=(
+    'ca-certificates'
+    'brotli'
+    'libidn2'
+    'libnghttp2'
+    'libnghttp3'
+    'libngtcp2'
+    'libopenssl'
+    'libpsl'
+    'libssh2'
+    'libzstd'
+    'zlib'
+  )
+
+  mkdir -p "${pkgdir}/usr/bin"
+  cp -f dest/usr/bin/*.dll "${pkgdir}/usr/bin/"
 }
 
 package_libcurl-devel() {
   pkgdesc="Libcurl headers and libraries"
-  depends=("libcurl=${pkgver}" 'brotli-devel' 'libidn2-devel' 'libnghttp3-devel' 'libngtcp2-devel'
-           'libunistring-devel' 'libnghttp2-devel' 'libpsl-devel' 'libssh2-devel' 'openssl-devel' 'zlib-devel')
+  depends=(
+    "libcurl=${pkgver}-${pkgrel}"
+    'brotli-devel'
+    'libidn2-devel'
+    'libnghttp2-devel'
+    'libnghttp3-devel'
+    'libngtcp2-devel'
+    'libpsl-devel'
+    'libssh2-devel'
+    'libzstd-devel'
+    'openssl-devel'
+    'zlib-devel'
+  )
 
-  mkdir -p ${pkgdir}/usr/bin
-  cp -f ${srcdir}/dest/usr/bin/*-config ${pkgdir}/usr/bin/
-  cp -rf ${srcdir}/dest/usr/include ${pkgdir}/usr/
-  cp -rf ${srcdir}/dest/usr/lib ${pkgdir}/usr/
+  mkdir -p "${pkgdir}/usr/bin"
+  cp -f dest/usr/bin/*-config "${pkgdir}/usr/bin/"
+  cp -rf dest/usr/include "${pkgdir}/usr/"
+  cp -rf dest/usr/lib "${pkgdir}/usr/"
 }
 
