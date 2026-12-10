@@ -1,7 +1,19 @@
 # Maintainer: Alexey Pavlov <alexpux@gmail.com>
 # Maintainer: Ray Donnelly <mingw.android@gmail.com>
 
-pkgname=git
+pkgname=(
+  'git'
+  'gitk'
+  'gitweb'
+  'git-archimport'
+  'git-cvs'
+  'git-doc-man'
+  'git-gui'
+  'git-p4'
+  'git-perl'
+  'git-send-email'
+  'git-svn'
+)
 pkgver=2.56.1
 pkgrel=2
 pkgdesc="The fast distributed version control system"
@@ -17,46 +29,21 @@ msys2_ignore_vulnerabilities=(
   "CVE-2026-62960"  # false positive, wrong CPE
 )
 license=('spdx:GPL-2.0-only')
-groups=('VCS')
-depends=(
-  'curl'
-  'libpcre2_8'
-  'libexpat'
-  'libintl'
-  'nano'
-  'openssh'
-  'openssl'
-  'perl-error'
-  'perl>=5.14.0'
-  'perl-authen-sasl'
-  'perl-libwww'
-  'perl-mime-tools'
-  'perl-net-smtp-ssl'
-  'perl-termreadkey'
-)
 makedepends=(
   'asciidoc'
   'autotools'
   'docbook-xml'
   'docbook-xsl'
   'gcc'
-  'less'
   'libexpat-devel'
   'libcurl-devel'
   'libiconv-devel'
   'gettext-devel'
   'pcre2-devel'
   'python'
-  'rsync'
   'rust'
   'xmlto'
-)
-optdepends=(
-  #'tk: gitk and git gui'
-  'python: various helper scripts'
-  'subversion: git svn'
-  'aspell: spell checking in git gui'
-  #'cvsps: git cvsimport'
+  'zlib-devel'
 )
 source=(
   "https://github.com/git/git/archive/v${pkgver}.tar.gz"
@@ -146,7 +133,30 @@ check() {
     test
 }
 
-package() {
+_pick() {
+  local p="$1" f d; shift
+  for f; do
+    d="${srcdir}/${p}/${f}"
+    mkdir -vp "$(dirname "${d}")"
+    mv -v "${f}" "${d}"
+    rmdir -vp --ignore-fail-on-non-empty "$(dirname "${f}")"
+  done
+}
+
+package_git() {
+  groups=('VCS')
+  depends=(
+    'libcurl'
+    'libexpat'
+    'libiconv'
+    'libintl'
+    'libopenssl'
+    'libpcre2_8'
+    'nano'
+    'openssh'
+    'zlib'
+  )
+
   cd "${pkgname}-${pkgver}"
 
   make INSTALLDIRS=vendor DESTDIR="${pkgdir}" install
@@ -168,5 +178,149 @@ package() {
   # scripts are for python
   sed -i 's|#![ ]*/usr/bin/env python$|#!/usr/bin/python|' \
     $(find "${pkgdir}" -name '*.py') \
-    "${pkgdir}"/usr/lib/git-core/git-p4
+    "${pkgdir}/usr/lib/git-core/git-p4"
+
+  cd "${pkgdir}"
+
+  _pick gitk usr/bin/gitk
+  _pick gitk usr/share/gitk/
+  _pick gitk usr/share/man/man1/gitk.1
+
+  _pick gitweb usr/share/gitweb/
+  _pick gitweb usr/share/man/man1/gitweb.1
+  _pick gitweb usr/share/man/man5/gitweb.conf.5
+
+  _pick git-archimport usr/lib/git-core/git-archimport
+  _pick git-archimport usr/share/man/man1/git-archimport.1
+
+  _pick git-cvs usr/bin/git-cvsserver
+  _pick git-cvs usr/lib/git-core/git-cvs*
+  _pick git-cvs usr/share/man/man1/git-cvs*
+  _pick git-cvs usr/share/man/man7/gitcvs-migration.7
+
+  _pick git-gui usr/lib/git-core/git-gui*
+  _pick git-gui usr/share/git-gui/
+  _pick git-gui usr/share/man/man1/git-gui.1
+
+  _pick git-p4 usr/lib/git-core/git-p4
+  _pick git-p4 usr/lib/git-core/mergetools/p4merge
+  _pick git-p4 usr/share/man/man1/git-p4.1
+
+  _pick git-send-email usr/lib/git-core/git-send-email
+  _pick git-send-email usr/share/man/man1/git-send-email.1
+
+  _pick git-svn usr/lib/git-core/git-svn
+  _pick git-svn usr/share/man/man1/git-svn.1
+  _pick git-svn usr/share/perl5/Git/SVN*
+
+  # Below have to stay at bottom instead of in alphabetical order.
+  _pick git-perl usr/share/man/man3/Git.3pm
+  _pick git-perl usr/share/perl5/
+
+  _pick git-doc-man usr/share/man/
+}
+
+package_gitk() {
+  pkgdesc='Git repository browser'
+  depends=(
+    "git=${pkgver}-${pkgrel}"
+    'tcl'
+    #'tk'
+  )
+
+  mv -v "${pkgname}"/* "${pkgdir}"
+}
+
+package_gitweb() {
+  pkgdesc='Git web interface'
+  depends=(
+    "git=${pkgver}-${pkgrel}"
+    'perl'
+  )
+
+  mv -v "${pkgname}"/* "${pkgdir}"
+}
+
+package_git-archimport() {
+  pkgdesc='Import an Arch repository into Git'
+  depends=(
+    "git=${pkgver}-${pkgrel}"
+    "git-perl=${pkgver}-${pkgrel}"
+  )
+
+  mv -v "${pkgname}"/* "${pkgdir}"
+}
+
+package_git-cvs() {
+  pkgdesc='CVS support for Git'
+  depends=(
+    "git=${pkgver}-${pkgrel}"
+    "git-perl=${pkgver}-${pkgrel}"
+    'perl-dbi'
+  )
+
+  mv -v "${pkgname}"/* "${pkgdir}"
+}
+
+package_git-doc-man() {
+  mv -v "${pkgname}"/* "${pkgdir}"
+}
+
+package_git-gui() {
+  pkgdesc='Git GUI tool'
+  depends=(
+    "git=${pkgver}-${pkgrel}"
+    'tcl'
+    #'tk'
+  )
+  optdepends=('aspell: spell checking')
+
+  mv -v "${pkgname}"/* "${pkgdir}"
+}
+
+package_git-p4() {
+  pkgdesc='Perforce support for Git'
+  depends=(
+    "git=${pkgver}-${pkgrel}"
+    'python'
+  )
+
+  mv -v "${pkgname}"/* "${pkgdir}"
+}
+
+package_git-perl() {
+  pkgdesc='Perl module for Git'
+  depends=(
+    "git=${pkgver}-${pkgrel}"
+    'perl'
+    'perl-error'
+    'perl-libwww'
+    'perl-termreadkey'
+  )
+
+  mv -v "${pkgname}"/* "${pkgdir}"
+}
+
+package_git-send-email() {
+  pkgdesc='Send patch emails with git'
+  depends=(
+    "git=${pkgver}-${pkgrel}"
+    "git-perl=${pkgver}-${pkgrel}"
+    'perl-authen-sasl'
+    'perl-mime-tools'
+    'perl-net-smtp-ssl'
+  )
+
+  mv -v "${pkgname}"/* "${pkgdir}"
+}
+
+package_git-svn() {
+  pkgdesc='Subversion support for Git'
+  depends=(
+    "git=${pkgver}-${pkgrel}"
+    "git-perl=${pkgver}-${pkgrel}"
+    'subversion'
+  )
+
+  mv -v "${pkgname}"/* "${pkgdir}"
 }
