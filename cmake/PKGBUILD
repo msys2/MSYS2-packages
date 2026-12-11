@@ -2,9 +2,14 @@
 # Contributor: Martell Malone <martellmalone@gmail.com>
 
 _realname=cmake
-pkgname=("${_realname}" "${_realname}-emacs" "${_realname}-vim")
+pkgname=(
+  "${_realname}"
+  'ccmake'
+  "${_realname}-emacs"
+  "${_realname}-vim"
+)
 pkgver=4.5.1
-pkgrel=1
+pkgrel=2
 pkgdesc="A cross-platform open-source make system"
 arch=('i686' 'x86_64')
 url="https://www.cmake.org/"
@@ -18,6 +23,8 @@ msys2_ignore_vulnerabilities=(
 )
 license=('spdx:BSD-3-Clause')
 depends=(
+  'ninja'
+  'pkgconf'
   'cppdap'
   'gcc-libs'
   'jsoncpp'
@@ -25,92 +32,96 @@ depends=(
   'libcurl'
   'libexpat'
   'librhash'
-  'libutil-linux'
   'libuv'
-  'ncurses'
-  'pkgconf'
   'zlib'
 )
 makedepends=(
-  'autotools'
-  'bison'
+  'cmake-bootstrap'
   'emacs'
-  'flex'
   'gcc'
   'jsoncpp-devel'
   'libarchive-devel'
-  'libbz2-devel'
   'libcurl-devel'
   'libexpat-devel'
-  'liblzma-devel'
   'librhash-devel'
-  'libutil-linux-devel'
   'libuv-devel'
-  'libzstd-devel'
   'ncurses-devel'
   'zlib-devel'
 )
-source=("https://www.cmake.org/files/v${pkgver%.*}/${pkgname}-${pkgver}.tar.gz")
-sha256sums=('a79bf33cbe05686fdf79c2bbbcfe5e8e62ad16d3d540fa737cbedfeed41fb69e')
+source=(
+  "https://www.cmake.org/files/v${pkgver%.*}/${pkgname}-${pkgver}.tar.gz"
+  '0001-Default-to-ninja-generator.patch'
+)
+sha256sums=('a79bf33cbe05686fdf79c2bbbcfe5e8e62ad16d3d540fa737cbedfeed41fb69e'
+            'fb850171161293912234b2ad2baa85b8b359a5b054efe84082a71e99b91c88d6')
 
-build() {
-  [[ -d ${srcdir}/build-${CARCH} ]] && rm -rf ${srcdir}/build-${CARCH}
-  mkdir -p ${srcdir}/build-${CARCH}
-  cd ${srcdir}/build-${CARCH}
-  MSYSTEM=MSYS ${srcdir}/${_realname}-${pkgver}/configure \
-    --prefix=/usr \
-    --system-libs \
-    --no-qt-gui \
-    --parallel=$(nproc) \
-    --mandir=share/man \
-    --docdir=share/doc/${_realname} \
-    --datadir=share/${_realname} \
-    -- -DCURSES_FORM_LIBRARY=/usr/lib/libformw.dll.a \
-    -DCTEST_TEST_CTEST=ON \
-    -DCMAKE_BUILD_TYPE=Release
-  plain "Start building..."
-  make
-  make DESTDIR=${srcdir}/dest install
+prepare() {
+  cd "${_realname}-${pkgver}"
+
+  patch -Np1 -i "${srcdir}/0001-Default-to-ninja-generator.patch"
 }
 
-#Enable once we can get all tests to pass
-#check() {
-#  cd ${srcdir}/build-${CARCH}
-#  make test
-#}
+build() {
+  declare -a _extra_config
+  if check_option "debug" "n"; then
+    _extra_config+=("-DCMAKE_BUILD_TYPE=Release")
+  else
+    _extra_config+=("-DCMAKE_BUILD_TYPE=Debug")
+  fi
+
+  cmake \
+    -Wno-author \
+    -GNinja \
+    "${_extra_config[@]}" \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DCMAKE_DATA_DIR=share/cmake \
+    -DCMAKE_DOC_DIR=share/doc/cmake \
+    -DCMAKE_USE_SYSTEM_LIBRARIES=ON \
+    -DCURSES_NEED_WIDE=ON \
+    -DBUILD_TESTING=OFF \
+    -S "${_realname}-${pkgver}" \
+    -B "build-${MSYSTEM}"
+
+  cmake --build "build-${MSYSTEM}"
+}
+
+check() {
+  cmake -DBUILD_TESTING=ON -S "${_realname}-${pkgver}" -B "build-${MSYSTEM}"
+  cmake --build "build-${MSYSTEM}"
+  ctest --test-dir "build-${MSYSTEM}" -j$(($(nproc) + 1)) || msg2 "Tests failed"
+}
 
 package_cmake() {
-  cd ${srcdir}/dest
+  DESTDIR="${pkgdir}" cmake --install "build-${MSYSTEM}"
 
-  install -d ${pkgdir}/usr/bin/
-  install -d ${pkgdir}/usr/share/aclocal
-  install -d ${pkgdir}/usr/share/${_realname}
+  mkdir -p dest/usr/{bin,share}
+  mv "${pkgdir}/usr/bin/ccmake.exe" dest/usr/bin/
+  mv "${pkgdir}/usr/share/emacs" dest/usr/share/
+  mv "${pkgdir}/usr/share/vim" dest/usr/share/
+}
 
-  cp -r usr/bin/* ${pkgdir}/usr/bin/
-  cp -r usr/share/aclocal/* ${pkgdir}/usr/share/aclocal/
-  cp -r usr/share/cmake/* ${pkgdir}/usr/share/${_realname}/
+package_ccmake() {
+  pkgdesc+=' (curses GUI)'
+  depends=("cmake=${pkgver}" 'ncurses')
 
-  install -Dm644 ${srcdir}/${pkgname}-${pkgver}/LICENSE.rst \
-    ${pkgdir}/usr/share/licenses/${pkgname}/LICENSE
+  mkdir -p "${pkgdir}/usr/bin/"
+  mv dest/usr/bin/ccmake.exe "${pkgdir}/usr/bin/"
 }
 
 package_cmake-vim() {
-  pkgdesc="A cross-platform open-source make system (vim mode)"
+  pkgdesc+=' (vim mode)'
   depends=("cmake=${pkgver}" 'vim')
-  cd ${srcdir}/dest
-  install -d ${pkgdir}/usr/share
 
-  cp -rf usr/share/vim ${pkgdir}/usr/share/
+  mkdir -p "${pkgdir}/usr/share/"
+  mv dest/usr/share/vim "${pkgdir}/usr/share/"
 }
 
 package_cmake-emacs() {
-  pkgdesc="A cross-platform open-source make system (Emacs mode)"
-  depends=(cmake=${pkgver} 'emacs')
-  cd ${srcdir}/dest
+  pkgdesc+=' (Emacs mode)'
+  depends=("cmake=${pkgver}" 'emacs')
 
-  install -d ${pkgdir}/usr/share
-  cp -rf usr/share/emacs ${pkgdir}/usr/share/
+  mkdir -p "${pkgdir}/usr/share/"
+  mv dest/usr/share/emacs "${pkgdir}/usr/share/"
 
-  /usr/bin/emacs -batch -f batch-byte-compile \
-    ${pkgdir}/usr/share/emacs/site-lisp/cmake-mode.el
+  emacs -batch -f batch-byte-compile "${pkgdir}/usr/share/emacs/site-lisp/cmake-mode.el"
 }
