@@ -1,8 +1,9 @@
 # Maintainer: Alexey Pavlov <alexpux@gmail.com>
 
-pkgname=binutils
+pkgbase=binutils
+pkgname=('binutils' 'strip')
 pkgver=2.47
-pkgrel=1
+pkgrel=2
 pkgdesc="A set of programs to assemble and manipulate binary and object files"
 arch=('i686' 'x86_64')
 url="https://www.gnu.org/software/binutils/"
@@ -11,9 +12,23 @@ msys2_references=(
   "cpe: cpe:/a:gnu:binutils"
 )
 license=('spdx:GPL-3.0-or-later')
-depends=('libiconv' 'libintl' 'zlib' 'zstd')
-checkdepends=('dejagnu' 'bc')
-makedepends=('libiconv-devel' 'gettext-devel' 'zlib-devel' 'libzstd-devel' 'autotools' 'gcc' 'flex' 'bison')
+depends=(
+  'libiconv'
+  'libintl'
+  'zlib'
+  'zstd'
+)
+makedepends=(
+  'gcc'
+  'gettext-devel'
+  'libiconv-devel'
+  'libzstd-devel'
+  'zlib-devel'
+)
+checkdepends=(
+  'bc'
+  'dejagnu'
+)
 source=(https://ftp.gnu.org/gnu/binutils/binutils-${pkgver}.tar.xz{,.sig}
         0050-bfd-Increase-_bfd_coff_max_nscns-to-65279.patch
         0100-binutils-2.37-msys2.patch)
@@ -26,23 +41,21 @@ validpgpkeys=('EAF1C276A747E9ED86210CBAC3126D3B4AE55E93'
               '5EF3A41171BB77E6110ED2D01F3D03348DB1A3E2')
 
 prepare() {
-  cd "${srcdir}"/binutils-${pkgver}
+  cd "binutils-${pkgver}"
   patch -p1 -i "${srcdir}"/0050-bfd-Increase-_bfd_coff_max_nscns-to-65279.patch
   patch -p1 -i "${srcdir}"/0100-binutils-2.37-msys2.patch
 
   # hack! - libiberty configure tests for header files using "$CPP $CPPFLAGS"
   sed -i "/ac_cpp=/s/\$CPPFLAGS/\$CPPFLAGS -O2/" libiberty/configure
-
-  mkdir "${srcdir}"/binutils-${CARCH}
 }
 
 build() {
   export MSYSTEM=CYGWIN
 
-  cd "${srcdir}"/binutils-${CARCH}
+  mkdir "build-${MSYSTEM}" && cd "build-${MSYSTEM}"
+
   ../binutils-${pkgver}/configure \
     --prefix=/usr \
-    --{build,host,target}=${CHOST} \
     --disable-werror \
     --disable-sim \
     --enable-64-bit-bfd \
@@ -55,7 +68,7 @@ build() {
 }
 
 check() {
-  # cd "${srcdir}"/binutils-${CARCH}
+  # cd "build-${MSYSTEM}"
 
   # unset LDFLAGS as testsuite makes assumptions about which ones are active
   # do not abort on errors - manually check log files
@@ -63,8 +76,19 @@ check() {
   return 0
 }
 
-package() {
-  cd "${srcdir}"/binutils-${CARCH}
-  make DESTDIR=${pkgdir} install
-  cp libiberty/libiberty.a ${pkgdir}/usr/lib
+package_binutils() {
+  depends+=("strip=${pkgver}-${pkgrel}")
+
+  cd "build-${MSYSTEM}"
+  make DESTDIR="${pkgdir}" install
+  cp libiberty/libiberty.a "${pkgdir}/usr/lib"
+
+  # Split strip into a separate package, so that base-devel doesn't have to depend on the whole binutils.
+  mkdir -p "${srcdir}"/dest/usr/{${CHOST}/,}bin
+  mv "${pkgdir}"/usr/bin/strip.exe "${srcdir}/dest/usr/bin/"
+  mv "${pkgdir}"/usr/${CHOST}/bin/strip.exe "${srcdir}/dest/usr/${CHOST}/bin/"
+}
+
+package_strip() {
+  mv "${srcdir}"/dest/* "${pkgdir}"
 }
