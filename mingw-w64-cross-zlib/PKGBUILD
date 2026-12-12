@@ -3,11 +3,16 @@
 _realname=zlib
 _mingw_suff=mingw-w64-cross
 pkgbase="${_mingw_suff}-zlib"
-_targetpkgs=("${_mingw_suff}-ucrt64-${_realname}" "${_mingw_suff}-mingw32-${_realname}" "${_mingw_suff}-mingw64-${_realname}" "${_mingw_suff}-mingwarm64-${_realname}")
+_targetpkgs=(
+  "${_mingw_suff}-ucrt64-${_realname}"
+  "${_mingw_suff}-mingw32-${_realname}"
+  "${_mingw_suff}-mingw64-${_realname}"
+  "${_mingw_suff}-mingwarm64-${_realname}"
+)
 pkgname=("${_mingw_suff}-${_realname}" "${_targetpkgs[@]}")
 pkgdesc="Compression library implementing the deflate compression method found in gzip and PKZIP"
 pkgver=1.4
-pkgrel=1
+pkgrel=2
 arch=('i686' 'x86_64')
 url="https://www.zlib.net/"
 msys2_repository_url="https://github.com/madler/zlib"
@@ -20,14 +25,12 @@ msys2_ignore_vulnerabilities=(
 )
 license=('spdx:Zlib')
 groups=("${_mingw_suff}-toolchain" "${_mingw_suff}")
-depends=()
 makedepends=(
   'cmake'
   'ninja'
   "${_mingw_suff}-gcc"
-  "${_mingw_suff}-mingwarm64-gcc"
 )
-options=('!strip' '!buildflags')
+options=('!strip')
 source=(
   "https://github.com/madler/zlib/releases/download/v${pkgver}/zlib-${pkgver}.tar.xz"{,.asc}
   01-no-extra-suffix-for-static-library.patch
@@ -65,7 +68,6 @@ prepare() {
 _build() {
   _target=$1
   msg "Configuring ${_realname} for ${_target}"
-  unset CC CXX
 
   MSYS2_ARG_CONV_EXCL="-DCMAKE_INSTALL_PREFIX=" \
     cmake \
@@ -82,19 +84,24 @@ _build() {
     -DZLIB1_DLL_ENABLE_BZIP2=OFF \
     -DZLIB_BUILD_TESTING=OFF \
     -DZLIB_BUILD_MINIZIP=OFF \
-    -S "${srcdir}/${_realname}-${pkgver}" \
-    -B "${srcdir}/build-${_target}"
+    -S "${_realname}-${pkgver}" \
+    -B "build-${_target}"
 
-  cmake --build "${srcdir}/build-${_target}"
+  cmake --build "build-${_target}"
 }
 
 _package() {
   _target=$1
   msg "Installing ${_realname} for ${_target}"
-  DESTDIR="${pkgdir}" cmake --install "${srcdir}/build-${_target}"
+  DESTDIR="${pkgdir}" cmake --install "build-${_target}"
 }
 
 build() {
+  unset CC CXX
+  CFLAGS="-O2 -pipe -fno-ident"
+  CXXFLAGS="$CFLAGS"
+  CPPFLAGS=""
+
   for _pkg in "${_targetpkgs[@]}"; do
     case "$_pkg" in
     "${_mingw_suff}-ucrt64-${_realname}") _build "x86_64-w64-mingw32ucrt" ;;
