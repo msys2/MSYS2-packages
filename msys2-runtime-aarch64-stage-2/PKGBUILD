@@ -282,6 +282,28 @@ prepare() {
     msg2 "Applying $(basename "${_p}")"
     ( cd "${srcdir}/${_realname}" && git apply --whitespace=fix "${_p}" ) || return 1
   done
+
+  # --- Seed the sysroot with the stage-1 runtime --------------------------
+  # Configure's link tests and the DLL link need crt0.o, newlib's libc.a/
+  # libm.a and the import library (-lcygwin) before this recipe has built its
+  # own.  cross-msysarm64-runtime-stage1 ships them under lib/bootstrap-stage1;
+  # put them where the compiler looks.  cross-msysarm64-gcc's prepare() does
+  # the same, but only on the machine that builds gcc, so with the toolchain
+  # installed from packages this recipe failed with "cannot find crt0.o".
+  # Files a package owns are left alone; the copies made here are removed
+  # again at the end of package() (see "drop build-time sysroot staging").
+  local _l=/usr/aarch64-pc-cygwin/lib _b _f
+  _b="${_l}/bootstrap-stage1"
+  [ -f "${_b}/crt0.o" ] ||
+    { echo "==> ERROR: ${_b}/crt0.o missing; install cross-msysarm64-runtime-stage1" >&2; return 1; }
+  aarch64-pc-cygwin-nm "${_b}/crt0.o" | grep -q 'U msys_crt0' ||
+    { echo "==> ERROR: ${_b}/crt0.o is the bootstrap stub, not the real crt0" >&2; return 1; }
+  for _f in crt0.o gcrt0.o libmsys-2.0.a libc.a libm.a libg.a; do
+    [ -f "${_b}/${_f}" ] || continue
+    pacman -Qqo "${_l}/${_f}" >/dev/null 2>&1 && continue
+    cp -f "${_b}/${_f}" "${_l}/${_f}"
+  done
+  pacman -Qqo "${_l}/libcygwin.a" >/dev/null 2>&1 || ln -sf libmsys-2.0.a "${_l}/libcygwin.a"
   # -------------------------------------------------------------------------
   # BOOTSTRAP STUBS
   # We only stub things that ARE what we're building (circular deps).
@@ -1107,13 +1129,13 @@ package() {
   local _staged _live _dropped=0
   while IFS= read -r _staged; do
     _live="/${_staged#${pkgdir}/}"
-    [ -e "${_live}" ] || continue
+    [ -e "${_live}" ] || [ -L "${_live}" ] || continue
     if pacman -Qo "${_live}" >/dev/null 2>&1; then
       echo "note: ${_live} is owned by a package; leaving it"
       continue
     fi
     rm -f "${_live}" && _dropped=$((_dropped + 1))
-  done < <(find "${pkgdir}/usr/aarch64-pc-cygwin" -type f 2>/dev/null)
+  done < <(find "${pkgdir}/usr/aarch64-pc-cygwin" \( -type f -o -type l \) 2>/dev/null)
   echo "dropped ${_dropped} untracked sysroot file(s) staged during the build"
 
   return 0
