@@ -1,0 +1,62 @@
+From e1c07ef176d9ba45e54e27f1b1af6695eba79c0c Mon Sep 17 00:00:00 2001
+From: aswin-mcw <aswin.kalies@multicorewareinc.com>
+Date: Mon, 14 Dec 2026 20:07:43 +0530
+Subject: [PATCH 120/120] Cygwin: cygcheck: build with const-correct C++ string
+ overloads
+
+Newer mingw-w64 headers declare the C++ overloads of strchr, strrchr
+and strpbrk that return const char * for a const char * argument.
+cygcheck.cc and dump_setup.cc store those results in char *, which
+g++ now rejects:
+
+  cygcheck.cc:446: invalid conversion from 'const char*' to 'char*'
+  cygcheck.cc:987: invalid conversion from 'const char*' to 'char*'
+  dump_setup.cc:43: invalid conversion from 'const char*' to 'char*'
+
+None of the three pointers is written through, so declare them
+const char *.
+
+Signed-off-by: aswin-mcw <aswin.kalies@multicorewareinc.com>
+---
+ winsup/utils/mingw/cygcheck.cc   | 4 ++--
+ winsup/utils/mingw/dump_setup.cc | 2 +-
+ 2 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/winsup/utils/mingw/cygcheck.cc b/winsup/utils/mingw/cygcheck.cc
+index 22fca82..f4c9528 100644
+--- a/winsup/utils/mingw/cygcheck.cc
++++ b/winsup/utils/mingw/cygcheck.cc
+@@ -443,7 +443,7 @@ find_on_path (const char *in_file, const char *ext, bool showall = false,
+       return 0;
+     }
+ 
+-  char *hasext = strrchr (file, '.');
++  const char *hasext = strrchr (file, '.');
+   if (hasext && !strpbrk (hasext, "/\\"))
+     ext = "";
+ 
+@@ -984,7 +984,7 @@ cygcheck (const char *app)
+     }
+ 
+   char *s;
+-  char *sep = strpbrk (papp, ":/\\");
++  const char *sep = strpbrk (papp, ":/\\");
+   if (!sep)
+     {
+       static char dot[] = ".";
+diff --git a/winsup/utils/mingw/dump_setup.cc b/winsup/utils/mingw/dump_setup.cc
+index 050679a..78c97bc 100644
+--- a/winsup/utils/mingw/dump_setup.cc
++++ b/winsup/utils/mingw/dump_setup.cc
+@@ -40,7 +40,7 @@ typedef struct
+ static int
+ find_tar_ext (const char *path)
+ {
+-  char *p = strchr (path, '\0') - 9;
++  const char *p = strchr (path, '\0') - 9;
+   if (p <= path)
+     return 0;
+   if ((p = strstr (p, ".tar")) != NULL)
+-- 
+2.49.0.windows.1
+
