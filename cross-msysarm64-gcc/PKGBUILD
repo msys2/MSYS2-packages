@@ -4,12 +4,13 @@ _realname=gcc
 _target=aarch64-pc-cygwin
 pkgname="cross-msysarm64-${_realname}"
 pkgver=17.0.0
-pkgrel=4
+pkgrel=5
 pkgdesc="Cross GCC stage2 for aarch64-pc-cygwin (with full runtime)"
 arch=('i686' 'x86_64')
 url="https://gcc.gnu.org"
 license=('GPL' 'LGPL' 'FDL')
-depends=("zlib" "mpc" "isl" "libzstd")
+depends=("zlib" "mpc" "isl" "libzstd"
+         "cross-msysarm64-binutils>=2.47.50-5")  # as, ld (ld must search lib/w32api)
 makedepends=(
   "gcc"
   "lndir"
@@ -21,7 +22,7 @@ makedepends=(
   "gperf"
   "flex"                            # gengtype-lex.cc: not in the git checkout
   "libzstd-devel"
-  "cross-msysarm64-binutils"
+  "cross-msysarm64-binutils>=2.47.50-5"  # ld searches lib/w32api itself
   "cross-msysarm64-gcc-stage1"      # stage1 compiler
   "cross-msysarm64-runtime-stage1"  # prepare() stages its libmsys-2.0.a, newlib
                                     # libc.a/libm.a and real crt0.o from
@@ -426,27 +427,10 @@ package() {
 
 #   # Do NOT strip target libraries — they need relocs for the target
 
-  # Install a default specs file that adds the w32api library directory to
-  # every link (see below).  HIGH_ENTROPY_VA used to be cleared here too; ld
-  # now leaves it off for aarch64-pc-cygwin itself, as for x86_64 Cygwin, so
-  # the cygheap's fixed 8 GiB reservation is no longer at risk (msys2-runtime#7).
-  local _gccdir _specs
-  # The staged gcc is relocatable, so -print-libgcc-file-name already points
-  # inside ${pkgdir}; use that directory as is (prefixing ${pkgdir} again put
-  # the file at ${pkgdir}${pkgdir}/usr/lib/gcc/..., where gcc never looks).
-  _gccdir="$(dirname "$("${pkgdir}/usr/bin/${_target}-gcc" -print-libgcc-file-name)")"
-  _gccdir="$(cd "${_gccdir}" && pwd)"   # resolve the usr/bin/.. it reports
-  case "${_gccdir}" in
-    "${pkgdir}"/usr/lib/gcc/*) ;;
-    *) echo "==> ERROR: unexpected gcc libdir ${_gccdir}" >&2; return 1 ;;
-  esac
-  _specs="${_gccdir}/specs"
-  install -d "$(dirname "${_specs}")"
-  "${pkgdir}/usr/bin/${_target}-gcc" -dumpspecs     | awk -v w32="-L/usr/${_target}/lib/w32api" '/^\*link:$/{print; getline; print $0 " " w32; next} {print}'     > "${_specs}"
-  # The Win32 import libraries (libkernel32.a & co.) ship in the w32api
-  # subdirectory, which a native Cygwin gcc searches through its built-in
-  # specs but this cross gcc does not; without the -L an installed toolchain
-  # cannot link even "hello world" (cannot find -lkernel32).
-  grep -q -- "-L/usr/${_target}/lib/w32api" "${_specs}" ||
-    { echo "==> ERROR: specs file did not get the w32api library path" >&2; return 1; }
+  # No specs file: the Win32 import libraries (libkernel32.a & co.) in
+  # lib/w32api are on ld's own default search path, after every -L, as for
+  # the other Cygwin cross targets (binutils woarm64-0013).  HIGH_ENTROPY_VA
+  # is left off by ld as well.  Make sure the ld we built against does that.
+  "${_target}-ld" --verbose | grep -q "SEARCH_DIR(\"/usr/${_target}/lib/w32api\")" ||
+    { echo "==> ERROR: ${_target}-ld does not search /usr/${_target}/lib/w32api; needs cross-msysarm64-binutils >= 2.47.50-5" >&2; return 1; }
 }
