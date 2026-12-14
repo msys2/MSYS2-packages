@@ -82,7 +82,6 @@ source=(
   0012-Handle-spaces-in-path-for-default-manifest.patch
   0014-gcc-9-branch-clone_function_name_1-Retain-any-stdcall-suffix.patch
   0020-libgomp-Don-t-hard-code-MS-printf-attributes.patch
-  9997-msys-libtool-shared.patch
   9999-msys-macro.patch
 )
 sha256sums=('f6fe90df62c32b6b029f816b3c5d1c58eb555814b43dece8b17efe6e878e2697'
@@ -120,7 +119,6 @@ sha256sums=('f6fe90df62c32b6b029f816b3c5d1c58eb555814b43dece8b17efe6e878e2697'
             'e98805ead7d78ee2a92f237894c4b2b7ddc1688e1b517d8c04f28d440202e40f'
             'fd9bdecb2bbc4796bbc9f00b708dac42ef9e3464a06d6d27e5475cee117de5be'
             'ad1f7b5e7afaaec008b7cbd14feea13a10989fa91bda7003af72d457619bb199'
-            '71f362828e6985905ff2406d5363c5c16fffd630cdab84dc4198dc55a3bfc89d'
             '4bca4adf41a1c6448a9095439583db732d1bceb2fb3891be7ea830619fda85d1')
 
 apply_patch_with_msg() {
@@ -149,7 +147,6 @@ prepare() {
     "${srcdir}"/0012-Handle-spaces-in-path-for-default-manifest.patch \
     "${srcdir}"/0014-gcc-9-branch-clone_function_name_1-Retain-any-stdcall-suffix.patch \
     "${srcdir}"/0020-libgomp-Don-t-hard-code-MS-printf-attributes.patch \
-    "${srcdir}"/9997-msys-libtool-shared.patch \
     "${srcdir}"/9999-msys-macro.patch
   # --- Verify stage1 compiler is present ---
   echo "--- Stage2 prerequisite check ---"
@@ -266,47 +263,6 @@ prepare() {
     echo "signal.h aarch64 patch OK" || \
     echo "WARNING: signal.h missing aarch64 defines"
 
-  # 9997 must have reached gcc/configure. We configure --host=x86_64-pc-msys, so
-  # host_os is "msys" whatever the target is; unpatched, it matches none of the
-  # PE/Win32 libtool arms and falls through to `*) dynamic_linker=no`, which
-  # yields enable_shared=no -> no -DENABLE_SHARED_LIBGCC -> no -lgcc_s -> the SEH
-  # unwinder is unreachable and libstdc++ fails on undefined _Unwind_Resume some
-  # 40 minutes later.
-  #
-  # Checked here on the patched source because it is a purely static property.
-  # Checking the generated gcc/Makefile instead would need gcc/configure to have
-  # run, which happens later under make.
-  local _gcfg="${srcdir}/${_realname}/gcc/configure"
-  if [ ! -f "${_gcfg}" ]; then
-    echo "==> ERROR: ${_gcfg} not found -- cannot verify 9997." >&2
-    return 1
-  fi
-  # Plain grep -c: it already prints 0 when there is no match, so a `|| echo 0`
-  # fallback would emit a second line and break the comparison below.
-  local _nmsys _ncyg
-  _nmsys=$(grep -c 'msys\*' "${_gcfg}")
-  _ncyg=$(grep -c 'cygwin\*' "${_gcfg}")
-  if [ "${_nmsys}" -lt 18 ]; then
-    echo "==> ERROR: gcc/configure has only ${_nmsys} msys* host_os arms (expected 18);" >&2
-    echo "    9997 did not apply and host_os=msys would fall through to" >&2
-    echo "    '*) dynamic_linker=no'." >&2
-    return 1
-  fi
-  # The patch is additive: it must not have replaced any cygwin* label.
-  # Baseline is 30 on both gcc 15 and gcc 17 upstream; 9997 leaves it untouched
-  # (verified: cygwin* 30 -> 30, msys* 0 -> 18).  The old constant of 31 never
-  # matched an unpatched tree.
-  if [ "${_ncyg}" -lt 30 ]; then
-    echo "==> ERROR: cygwin* arms dropped to ${_ncyg} (expected 30) -- 9997" >&2
-    echo "    replaced rather than added labels." >&2
-    return 1
-  fi
-  if ! grep -q '^msys\* | cygwin\* | mingw\* | pw32\* | cegcc\*)' "${_gcfg}"; then
-    echo "==> ERROR: the dynamic_linker host_os arm has no msys* label." >&2
-    return 1
-  fi
-  echo "==> ok: msys* present on the dynamic_linker arm; enable_shared will be yes"
-
   # The C++23 "std" module hangs cc1plus for this cross target: the compile
   # never returns, make/libtool retry it, and the build wedges with a pile of
   # stuck xgcc processes.  The upstream rule falls back to empty.cc when the
@@ -333,8 +289,8 @@ build() {
 
   ../${_realname}/configure \
     --prefix=/usr \
-    --build=x86_64-pc-msys \
-    --host=x86_64-pc-msys \
+    --build=${CHOST} \
+    --host=${CHOST} \
     --target=${_target} \
     --with-sysroot=/usr/${_target} \
     --with-arch=armv8-a \
@@ -377,16 +333,10 @@ build() {
   #   * The SEH unwind sources (unwind-seh/sjlj/c) are selected by libgcc's own
   #     config.host aarch64-*-cygwin* case -> tmake_eh_file=mingw/t-seh-eh, so
   #     LIB2ADDEH already resolves to the SEH set.
-  #   * Patch 9997 teaches gcc/configure that host_os=msys is a shared-library
-  #     (PE/Win32) host, so libtool no longer forces enable_shared=no. This is a
-  #     HOST-side patch and is orthogonal to the target triple: we configure
-  #     --host=x86_64-pc-msys, so host_os stays "msys" even though the target is
-  #     aarch64-pc-cygwin. The driver is then compiled WITH
-  #     -DENABLE_SHARED_LIBGCC and emits "-lgcc_s -lgcc", so
+  #   * The compiler is configured --host=${CHOST} (x86_64-pc-cygwin), so
+  #     gcc/configure knows the host builds PE shared libraries and the driver
+  #     is compiled with -DENABLE_SHARED_LIBGCC: it emits "-lgcc_s -lgcc", and
   #     _Unwind_*/__gcc_personality_seh0 resolve from the shared libgcc DLL.
-  #     This removes the need for the old Fix-2 (ar-merging EH objects into
-  #     libgcc.a) and Fix-3 (appending libkernel32.a to the libstdc++ libtool
-  #     postdeps). prepare() gates that the patch actually applied.
   # A target-library configure that cannot link fails with nothing but
   #   configure: error: C compiler cannot create executables
   # and the reason -- the actual ld diagnostic -- is only ever written to that
