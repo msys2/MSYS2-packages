@@ -2,9 +2,9 @@
 
 pkgname=('apr-util' 'apr-util-devel')
 pkgver=1.6.6
-pkgrel=1
+pkgrel=2
 pkgdesc="The Apache Portable Runtime"
-arch=('i686' 'x86_64')
+arch=('i686' 'x86_64' 'aarch64')
 url="https://apr.apache.org/"
 msys2_references=(
   "cpe: cpe:/a:apache:apr-util"
@@ -23,16 +23,23 @@ source=(
   "https://archive.apache.org/dist/apr/apr-util-${pkgver}.tar.bz2"
   'plugins.patch'
   '0001-fix-parallel-module-build.patch'
+  '0002-apu-config-find-a-sysroot.patch'
 )
 sha256sums=('aa77dd25f036731b7246abbfbebe6cc813b42799b62c874bc82bd4e1f90f2918'
             '3280d6ed8e577b626e60d495856d16f6944c3144c495fe9ed8cad6b39332824c'
-            'af734c9b00e7728ed3c7c3c37772f9942fe8afead2a892789efa4a9ecfdfc58e')
+            'af734c9b00e7728ed3c7c3c37772f9942fe8afead2a892789efa4a9ecfdfc58e'
+            '1760fd3e118ac61d880edf873b24870b37812b4975e4d4fba25b1c0c0daa9fb7')
 
 prepare() {
   cd "apr-util-${pkgver}"
 
   patch -Np1 -i ${srcdir}/plugins.patch
   patch -Np1 -i ${srcdir}/0001-fix-parallel-module-build.patch
+  # aarch64-pc-cygwin cross: serf and subversion run the sysroot's
+  # apu-1-config, which must then report sysroot paths
+  if [[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]]; then
+    patch -Np1 -i ${srcdir}/0002-apu-config-find-a-sysroot.patch
+  fi
 
   autoreconf -fiv
 }
@@ -40,16 +47,31 @@ prepare() {
 build() {
   cd "apr-util-${pkgver}"
 
+  # aarch64-pc-cygwin cross: --host selects the cross compiler, and apr,
+  # expat and sqlite come from the sysroot (its apr-1-config reports
+  # sysroot paths).
+  local _xargs=() _p=/usr
+  if [[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]]; then
+    _p=/usr/aarch64-pc-cygwin/usr
+    _xargs+=(--build=${CHOST} --host=aarch64-pc-cygwin)
+  fi
+
   export MSYSTEM=CYGWIN
   ./configure \
+    "${_xargs[@]}" \
     --prefix=/usr \
-    --with-apr=/usr \
-    --with-expat=/usr \
-    --with-iconv=/usr \
-    --with-sqlite3=/usr \
+    --with-apr=${_p} \
+    --with-expat=${_p} \
+    --with-iconv=${_p} \
+    --with-sqlite3=${_p} \
     --without-gdbm \
     --without-ldap \
     --without-pgsql
+
+  # (cross: apr's build helpers, libtool included, are in the sysroot)
+  if [[ ${_p} != /usr ]]; then
+    sed -i "s|/usr/share/apr/build-1|${_p}/share/apr/build-1|g" Makefile build/rules.mk
+  fi
 
   make
   make DESTDIR="${srcdir}/dest" install
