@@ -3,9 +3,9 @@
 pkgname='rebase'
 pkgver=4.6.6
 _ver="${pkgver//./-}"
-pkgrel=2
+pkgrel=3
 pkgdesc='The Cygwin rebase distribution contains four utilities, rebase, rebaseall, peflags, and peflagsall'
-arch=('i686' 'x86_64')
+arch=('i686' 'x86_64' 'aarch64')
 url='https://www.cygwin.com/'
 msys2_references=(
   'archlinux:' # ignore
@@ -32,6 +32,7 @@ source=(
   '003-allow-non-database-mode-when-__CYGWIN__-__MSYS__.patch'
   '004-msys2-usr.patch'
   '005-restore-64bit-DefaultBaseAddress.patch'
+  '006-add-aarch64-support.patch'
   'autorebase.bat'
   'rebase.hook'
 )
@@ -40,6 +41,7 @@ sha256sums=('ecad139ddc0c77e5d8e647543dbbaa9559f46b8e19a7fd2c59020ccea6ce9379'
             '3d716cb14dc1ef2fe4330da12b861065ff9d3a365d85ca0d01955cff277b4b72'
             '9583d4436de7b63c782ca1a273d43dc18a10c0957b632e13c7daaa7f91163cf6'
             '307f73cbd62bbfc7aac35d3a7575fd08cac5de9ece9ab817cd017392183a2897'
+            '4ac6c41c1896839b0d6dfbba400246ed2dcb898e96abe1f0dab60bce21b884b2'
             '37fbcf495c90c41c98afcd0ce06aabbc727a65468e92960efd9d88c0e3f83330'
             'a50a8bfdb28c47c1742f400287a8a7ba65f9893dee74c109aad517d46afed2a1')
 
@@ -50,6 +52,9 @@ prepare() {
   patch -Np1 -i "${srcdir}/003-allow-non-database-mode-when-__CYGWIN__-__MSYS__.patch"
   patch -Np1 -i "${srcdir}/004-msys2-usr.patch"
   patch -Np1 -i "${srcdir}/005-restore-64bit-DefaultBaseAddress.patch"
+  # aarch64-pc-cygwin: treat ARM64 like x86_64 (same address space layout),
+  # with its own rebase database
+  patch -Np1 -i "${srcdir}/006-add-aarch64-support.patch"
 
   autoreconf -fiv
 }
@@ -60,7 +65,14 @@ build() {
   # _WIN32_WINNT for WOF_EXTERNAL_INFO etc. used in rebase.c
   local _flags="-static -static-libgcc -Wno-error=unused-but-set-variable -D_WIN32_WINNT=0x0A00"
 
+  # aarch64-pc-cygwin cross: --host stops configure probing with the build
+  # compiler.  The C++ runtime is linked statically, as for the native build.
+  local _xargs=()
+  if [[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]]; then
+    _xargs+=(--build=${CHOST} --host=aarch64-pc-cygwin)
+  fi
   ./configure \
+    "${_xargs[@]}" \
     --prefix=/usr \
     --sysconfdir=/etc \
     --with-posix-shell=/usr/bin/dash \
