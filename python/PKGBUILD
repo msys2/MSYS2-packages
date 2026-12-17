@@ -4,7 +4,7 @@
 pkgbase=python
 pkgname=('python' 'python-devel')
 pkgver=3.15.3
-pkgrel=1
+pkgrel=2
 _pybasever=${pkgver%.*}
 pkgdesc="Next generation of the python high-level scripting language"
 arch=('i686' 'x86_64')
@@ -17,7 +17,6 @@ msys2_references=(
 )
 makedepends=(
   'libbz2-devel'
-  'libxcrypt-devel'
   'libexpat-devel'
   'mpdecimal-devel'
   'libsqlite-devel'
@@ -35,7 +34,7 @@ makedepends=(
 )
 source=(https://www.python.org/ftp/python/${pkgver%rc*}/Python-${pkgver}.tar.xz
         003-3.4-select-cygwin.patch
-        005-3.7-ctypes-cygwin.patch
+        005-3.7-ctypes-msys.patch
         012-3.8-pep3149-cygwin.patch
         027-install-import-library.patch
         900-msysize.patch
@@ -56,10 +55,10 @@ source=(https://www.python.org/ftp/python/${pkgver%rc*}/Python-${pkgver}.tar.xz
         EXTERNALLY-MANAGED)
 sha256sums=('56662f9aa410e0477977b21dcda5f81884e5e0083c915e7259d2f4ccde4fb1a8'
             '03d35191e1b1c7c32479a2014d39ccc63b3e7d939d9902bb5c14f8f5256f124b'
-            '1f35b2042b607b3ca57f5386b6ed020fd1d3eb97811b7f2b6f381d6feaec4f17'
+            'd2459c197bb2c3afb9845fe3eec995d81225ab89a80427e9baa35e85ff186e49'
             '9aa773ce5530099a01af6c5fa399dc1b24874f1d43b85b876ab0c3cada81fe8b'
             '9d0efb7e7e913e96b9f7953802311bbc2d046a7bfdcc3ffaf11fc509731b4d18'
-            'ff0f991823a3bf922a312cb4e70024f9253f50f2feef92a0da07e52af6f4daa9'
+            '453612899a90ce8946339bb8c2642e13a9e87fb73491b6248c663064a0a0419f'
             '85d9d042e0fa3493ec54b364e6b4fb6d2b12ba09641e01047bc84a09605ef76b'
             'ed8e6087a593054ecf7f930e22faa8f341baedec5687b4aaa2f1a6796c585e22'
             '4d411bb5f6593687c862743d7e3e57ab8a0f9e5cce7b33efb6a39b39a939b3bf'
@@ -89,7 +88,7 @@ prepare() {
 
   apply_patch_with_msg \
     003-3.4-select-cygwin.patch \
-    005-3.7-ctypes-cygwin.patch \
+    005-3.7-ctypes-msys.patch \
     012-3.8-pep3149-cygwin.patch \
     027-install-import-library.patch \
     900-msysize.patch \
@@ -123,13 +122,11 @@ prepare() {
 }
 
 build() {
-  cd "${srcdir}/Python-${pkgver}"
+  cd "Python-${pkgver}"
 
   export MSYSTEM=CYGWIN
   ./configure \
     --prefix=/usr \
-    --build=${CHOST} \
-    --host=${CHOST} \
     --enable-shared \
     --enable-ipv6 \
     --with-dbmliborder=gdbm \
@@ -142,18 +139,28 @@ build() {
 }
 
 check() {
-  cd "${srcdir}/Python-${pkgver}"
-  "${srcdir}/Python-${pkgver}/python.exe" -m test.regrtest -x test_posixpath test_logging
+  cd "Python-${pkgver}"
+  ./python.exe -m test.regrtest -x test_posixpath test_logging
 }
 
 package_python() {
-  depends=('libbz2' 'libexpat' 'libffi' 'liblzma' 'ncurses' 'libopenssl' 'libreadline' 'mpdecimal' 'libsqlite' 'zlib' 'libzstd' 'libxcrypt'
-           # ctypes.util.find_library() depends on 'dlltool' from binutils
-           'binutils')
+  depends=(
+    'libbz2'
+    'libexpat'
+    'libffi'
+    'liblzma'
+    'mpdecimal'
+    'ncurses'
+    'libopenssl'
+    'libreadline'
+    'libsqlite'
+    'zlib'
+    'libzstd'
+  )
   provides=('python3')
   replaces=('python3')
 
-  cd "${srcdir}/Python-${pkgver}"
+  cd "Python-${pkgver}"
   # The unstripped DLL overlaps other DLLs in the build tree, which breaks fork(),
   # so compile without worker processes. "make install" ignores compileall errors.
   make DESTDIR="${pkgdir}" COMPILEALL_OPTS=-j1 install
@@ -169,13 +176,18 @@ package_python() {
     } | rebase -b 0x600000000 -T -
   fi
 
-  # Why are these not done by default...
-  ln -sf python3               "${pkgdir}"/usr/bin/python.exe
-  ln -sf python3-config        "${pkgdir}"/usr/bin/python-config
-  ln -sf idle3                 "${pkgdir}"/usr/bin/idle
-  ln -sf pydoc3                "${pkgdir}"/usr/bin/pydoc
-  ln -sf python${_pybasever}.1 "${pkgdir}"/usr/share/man/man1/python3.1
-  ln -sf python${_pybasever}.1 "${pkgdir}"/usr/share/man/man1/python.1
+  # python3 is a symlink to python${_pybasever}, and both lacks .exe suffix (was added by makepkg at 'strip', sp strange!)
+  rm -f "${pkgdir}/usr/bin/python3"
+  mv "${pkgdir}/usr/bin/python${_pybasever}"{,.exe}
+
+  local suffix
+  for suffix in 3 ''; do
+    ln -vf "${pkgdir}"/usr/bin/python{${_pybasever},${suffix}}.exe
+    ln -vf "${pkgdir}"/usr/bin/python{${_pybasever},${suffix}}-config
+    ln -vf "${pkgdir}"/usr/bin/idle{${_pybasever},${suffix}}
+    ln -vf "${pkgdir}"/usr/bin/pydoc{${_pybasever},${suffix}}
+    ln -vf "${pkgdir}"/usr/share/man/man1/python{${_pybasever},${suffix}}.1
+  done
 
   # PEP668
   install -Dm644 "$srcdir"/EXTERNALLY-MANAGED -t "${pkgdir}/usr/lib/python${_pybasever}/"
