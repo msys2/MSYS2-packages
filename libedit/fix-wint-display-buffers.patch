@@ -1,0 +1,222 @@
+--- a/src/terminal.h
++++ b/src/terminal.h
+@@ -92,8 +92,8 @@
+ libedit_private void	terminal_move_to_line(EditLine *, int);
+ libedit_private void	terminal_move_to_char(EditLine *, int);
+ libedit_private void	terminal_clear_EOL(EditLine *, int);
+-libedit_private void	terminal_overwrite(EditLine *, const wchar_t *, size_t);
+-libedit_private void	terminal_insertwrite(EditLine *, wchar_t *, int);
++libedit_private void	terminal_overwrite(EditLine *, const wint_t *, size_t);
++libedit_private void	terminal_insertwrite(EditLine *, wint_t *, int);
+ libedit_private void	terminal_deletechars(EditLine *, int);
+ libedit_private void	terminal_clear_screen(EditLine *);
+ libedit_private void	terminal_beep(EditLine *);
+--- a/src/terminal.c
++++ b/src/terminal.c
+@@ -587,7 +587,7 @@
+ 				 * el->el_cursor.h!!!
+ 				 */
+ 				terminal_overwrite(el,
+-				    (wchar_t *)&el->el_display[
++				    &el->el_display[
+ 				    el->el_cursor.v][el->el_cursor.h],
+ 				    (size_t)(where - el->el_cursor.h));
+ 
+@@ -624,7 +624,7 @@
+  *	Assumes MB_FILL_CHARs are present to keep the column count correct
+  */
+ libedit_private void
+-terminal_overwrite(EditLine *el, const wchar_t *cp, size_t n)
++terminal_overwrite(EditLine *el, const wint_t *cp, size_t n)
+ {
+ 	if (n == 0)
+ 		return;
+@@ -651,7 +651,7 @@
+ 			if (EL_HAS_MAGIC_MARGINS) {
+ 				/* force the wrap to avoid the "magic"
+ 				 * situation */
+-				wchar_t c;
++				wint_t c;
+ 				if ((c = el->el_display[el->el_cursor.v]
+ 				    [el->el_cursor.h]) != '\0') {
+ 					terminal_overwrite(el, &c, (size_t)1);
+@@ -715,7 +715,7 @@
+  *      Assumes MB_FILL_CHARs are present to keep column count correct
+  */
+ libedit_private void
+-terminal_insertwrite(EditLine *el, wchar_t *cp, int num)
++terminal_insertwrite(EditLine *el, wint_t *cp, int num)
+ {
+ 	if (num <= 0)
+ 		return;
+@@ -1252,11 +1252,14 @@
+ terminal_writec(EditLine *el, wint_t c)
+ {
+ 	wchar_t visbuf[VISUAL_WIDTH_MAX +1];
+-	ssize_t vcnt = ct_visual_char(visbuf, VISUAL_WIDTH_MAX, c);
++	wint_t wvisbuf[VISUAL_WIDTH_MAX +1];
++	ssize_t i, vcnt = ct_visual_char(visbuf, VISUAL_WIDTH_MAX, c);
+ 	if (vcnt < 0)
+ 		vcnt = 0;
+-	visbuf[vcnt] = '\0';
+-	terminal_overwrite(el, visbuf, (size_t)vcnt);
++	for (i = 0; i < vcnt; i++)
++		wvisbuf[i] = visbuf[i];
++	wvisbuf[vcnt] = '\0';
++	terminal_overwrite(el, wvisbuf, (size_t)vcnt);
+ 	terminal__flush(el);
+ }
+ 
+--- a/src/refresh.c
++++ b/src/refresh.c
+@@ -53,16 +53,17 @@
+ 
+ static void	re_nextline(EditLine *);
+ static void	re_addc(EditLine *, wint_t);
+-static void	re_update_line(EditLine *, wchar_t *, wchar_t *, int);
+-static void	re_insert (EditLine *, wchar_t *, int, int, wchar_t *, int);
+-static void	re_delete(EditLine *, wchar_t *, int, int, int);
++static void	re_update_line(EditLine *, wint_t *, wint_t *, int);
++static void	re_insert (EditLine *, wint_t *, int, int, wint_t *, int);
++static void	re_delete(EditLine *, wint_t *, int, int, int);
+ static void	re_fastputc(EditLine *, wint_t);
+ static void	re_clear_eol(EditLine *, int, int, int);
+-static void	re__strncopy(wchar_t *, wchar_t *, size_t);
+-static void	re__copy_and_pad(wchar_t *, const wchar_t *, size_t);
++static void	re__strncopy(wint_t *, wint_t *, size_t);
++static void	re__copy_and_pad(wint_t *, const wint_t *, size_t);
++static size_t	re__wintlen(const wint_t *);
+ 
+ #ifdef DEBUG_REFRESH
+-static void	re_printstr(EditLine *, const char *, wchar_t *, wchar_t *);
++static void	re_printstr(EditLine *, const char *, wint_t *, wint_t *);
+ #define	__F el->el_errfile
+ #define	ELRE_ASSERT(a, b, c)	do				\
+ 				    if (/*CONSTCOND*/ a) {	\
+@@ -76,7 +77,7 @@
+  *	Print a string on the debugging pty
+  */
+ static void
+-re_printstr(EditLine *el, const char *str, wchar_t *f, wchar_t *t)
++re_printstr(EditLine *el, const char *str, wint_t *f, wint_t *t)
+ {
+ 
+ 	ELRE_DEBUG(1, (__F, "%s:\"", str));
+@@ -334,8 +335,8 @@
+ 	ELRE_DEBUG(1, (__F, "updating %d lines.\r\n", el->el_refresh.r_newcv));
+ 	for (i = 0; i <= el->el_refresh.r_newcv; i++) {
+ 		/* NOTE THAT re_update_line MAY CHANGE el_display[i] */
+-		re_update_line(el, (wchar_t *)el->el_display[i],
+-		    (wchar_t *)el->el_vdisplay[i], i);
++		re_update_line(el, el->el_display[i],
++		    el->el_vdisplay[i], i);
+ 
+ 		/*
+ 		 * Copy the new line to be the current one, and pad out with
+@@ -344,8 +345,8 @@
+ 		 * end of the screen line, it won't be a NUL or some old
+ 		 * leftover stuff.
+ 		 */
+-		re__copy_and_pad((wchar_t *)el->el_display[i],
+-		    (wchar_t *)el->el_vdisplay[i],
++		re__copy_and_pad(el->el_display[i],
++		    el->el_vdisplay[i],
+ 		    (size_t) el->el_terminal.t_size.h);
+ 	}
+ 	ELRE_DEBUG(1, (__F,
+@@ -358,9 +359,9 @@
+ 			terminal_move_to_char(el, 0);
+                         /* This wcslen should be safe even with MB_FILL_CHARs */
+ 			terminal_clear_EOL(el,
+-			    (int) wcslen((const wchar_t *)el->el_display[i]));
++			    (int) re__wintlen(el->el_display[i]));
+ #ifdef DEBUG_REFRESH
+-			terminal_overwrite(el, L"C\b", 2);
++			terminal_overwrite(el, (const wint_t[]){ 'C', '\b' }, 2);
+ #endif /* DEBUG_REFRESH */
+ 			el->el_display[i][0] = '\0';
+ 		}
+@@ -396,9 +397,9 @@
+ static void
+ /*ARGSUSED*/
+ re_insert(EditLine *el __attribute__((__unused__)),
+-    wchar_t *d, int dat, int dlen, wchar_t *s, int num)
++    wint_t *d, int dat, int dlen, wint_t *s, int num)
+ {
+-	wchar_t *a, *b;
++	wint_t *a, *b;
+ 
+ 	if (num <= 0)
+ 		return;
+@@ -447,9 +448,9 @@
+ static void
+ /*ARGSUSED*/
+ re_delete(EditLine *el __attribute__((__unused__)),
+-    wchar_t *d, int dat, int dlen, int num)
++    wint_t *d, int dat, int dlen, int num)
+ {
+-	wchar_t *a, *b;
++	wint_t *a, *b;
+ 
+ 	if (num <= 0)
+ 		return;
+@@ -479,7 +480,7 @@
+  *	Like strncpy without padding.
+  */
+ static void
+-re__strncopy(wchar_t *a, wchar_t *b, size_t n)
++re__strncopy(wint_t *a, wint_t *b, size_t n)
+ {
+ 
+ 	while (n-- && *b)
+@@ -538,11 +539,11 @@
+ #define	MIN_END_KEEP	4
+ 
+ static void
+-re_update_line(EditLine *el, wchar_t *old, wchar_t *new, int i)
++re_update_line(EditLine *el, wint_t *old, wint_t *new, int i)
+ {
+-	wchar_t *o, *n, *p, c;
+-	wchar_t *ofd, *ols, *oe, *nfd, *nls, *ne;
+-	wchar_t *osb, *ose, *nsb, *nse;
++	wint_t *o, *n, *p, c;
++	wint_t *ofd, *ols, *oe, *nfd, *nls, *ne;
++	wint_t *osb, *ose, *nsb, *nse;
+ 	int fx, sx;
+ 	size_t len;
+ 
+@@ -1008,7 +1009,7 @@
+  *	Copy string and pad with spaces
+  */
+ static void
+-re__copy_and_pad(wchar_t *dst, const wchar_t *src, size_t width)
++re__copy_and_pad(wint_t *dst, const wint_t *src, size_t width)
+ {
+ 	size_t i;
+ 
+@@ -1024,6 +1025,16 @@
+ 	*dst = '\0';
+ }
+ 
++static size_t
++re__wintlen(const wint_t *s)
++{
++	const wint_t *p = s;
++
++	while (*p != '\0')
++		p++;
++	return (size_t)(p - s);
++}
++
+ 
+ /* re_refresh_cursor():
+  *	Move to the new cursor position
+@@ -1129,7 +1140,7 @@
+ 			el->el_cursor.v++;
+ 			lastline = el->el_display[++el->el_refresh.r_oldcv];
+ 		}
+-		re__copy_and_pad((wchar_t *)lastline, L"",
++		re__copy_and_pad(lastline, (const wint_t[]){ '\0' },
+ 		    (size_t)el->el_terminal.t_size.h);
+ 
+ 		if (EL_HAS_AUTO_MARGINS) {
