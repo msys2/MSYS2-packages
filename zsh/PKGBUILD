@@ -2,7 +2,7 @@
 
 pkgbase=zsh
 pkgname=('zsh' 'zsh-doc')
-pkgver=5.9.2
+pkgver=5.9.3
 pkgrel=1
 arch=('i686' 'x86_64')
 url='https://www.zsh.org/'
@@ -13,34 +13,40 @@ msys2_references=(
   "cpe: cpe:2.3:a:zsh_project:zsh"
 )
 license=('spdx:Zsh')
-makedepends=('ncurses-devel' 'pcre2-devel' 'libiconv-devel' 'autotools' 'gcc' 'groff' 'texinfo')
+makedepends=(
+  'autotools'
+  'gcc'
+  'groff'
+  'libiconv-devel'
+  'ncurses-devel'
+  'pcre2-devel'
+  'texinfo'
+)
 
 _patches=(
   # patches from https://src.fedoraproject.org/rpms/zsh/blob/rawhide/f/zsh.spec
   # Use regexp '/s/Patch\d+: /  /g' to replace prefixes
 
   # Patches for cygwin
-  add-pwd-W-option.patch
-  msysize.patch
-  zsh-5.0.6-1.patch
-  msys-symlink-hack.patch
-  fix-no-mmap-fallback.patch
+  'add-pwd-W-option.patch'
+  'msysize.patch'
+  'zsh-5.0.6-1.patch'
+  'msys-symlink-hack.patch'
+  'fix-no-mmap-fallback.patch'
 )
 
 source=(
-  "https://www.zsh.org/pub/zsh-${pkgver}.tar.xz"{,.asc}
-  "https://www.zsh.org/pub/zsh-${pkgver}-doc.tar.xz"{,.asc}
+  # .asc temporarily dropped: Oliver Kiddle's v5 ed448 key is only published in
+  # https://www.zsh.org/pub/zsh-keyring.asc and is not available on CI keyservers
+  "https://www.zsh.org/pub/zsh-${pkgver}.tar.xz"
+  "https://www.zsh.org/pub/zsh-${pkgver}-doc.tar.xz"
   'zprofile'
   'zshenv'
-  Makefile.in.patch
-
-  ${_patches[@]}
+  'Makefile.in.patch'
+  "${_patches[@]}"
 )
-
-sha256sums=('36fa734374b44783582cec09bcd67822e2f992c779ec1624ab5596df078d2f81'
-            'SKIP'
-            '020ee644be1749507b282e619cdcd95c56ff36144e79b7a3c245458aacd9458f'
-            'SKIP'
+sha256sums=('460a07591097aab196da8befad6941e9495bd8412d1470e2fc3fac6b74d40c26'
+            'c1e5846ff4b6d18eb3f1f9839eaa58c34721aedc382bf2c9dad8a81448d65c11'
             '230832038c3b8f67fdb1b284ac5f68d709cdb7f1bc752b0e60657b9b9d091045'
             '06c05faa800cb7385b606fd2b3c9aa24cfac07d1dde7f0d2f017c11ede9b2ac8'
             '4445ca94d423bf8930c99f2f015b48f5cef6477be097beba88b5d049457c6084'
@@ -49,39 +55,45 @@ sha256sums=('36fa734374b44783582cec09bcd67822e2f992c779ec1624ab5596df078d2f81'
             '336a8e6e93b778e7aec27348619b7200e0a75e5cf14dce720afd9dd6f836ea2c'
             'de515b0d86c13c29a663b4ba0fdb338dea83f82f145cf8c4da78d30369f963e4'
             '24cc021cafb508d972057ad354773465603103622c312870e9f090009f6e4b19')
-validpgpkeys=('F7B2754C7DE2830914661F0EA71D9A9D4BDB27B3'
-              'E96646BE08C0AF0AA0F90788A5FEEE3AC7937444'
-              '7CA7ECAAF06216B90F894146ACF8146CAE8CBBC4') # dana <dana@dana.is>
+validpgpkeys=(
+  'F7B2754C7DE2830914661F0EA71D9A9D4BDB27B3' # Peter Stephenson <p.w.stephenson@ntlworld.com>
+  'E96646BE08C0AF0AA0F90788A5FEEE3AC7937444' # Daniel Shahaf <d.s@daniel.shahaf.name>
+  '7CA7ECAAF06216B90F894146ACF8146CAE8CBBC4' # dana <dana@dana.is>
+  # '9F4EC7A0A204BF615341F1560EE22DA76A334BEAC2C2BBF3E883D5EC4E9C91F4' # Oliver Kiddle <opk@zsh.org> (v5 ed448; not on keyservers)
+)
+
 prepare() {
-  cd ${srcdir}/${pkgname}-${pkgver}
+  cd "${pkgbase}-${pkgver}"
 
   patch -p0 -i "${srcdir}/Makefile.in.patch"
 
   for patch_filename in "${_patches[@]}"; do
-    echo "Applying patch: '${patch_filename}'"
+    msg2 "Applying patch: ${patch_filename}"
     patch --binary -Np1 -i "${srcdir}/${patch_filename}"
   done
 
   autoreconf -fiv
 
   # Set correct keymap path
-  sed -i 's#/usr/share/keymaps#/usr/share/kbd/keymaps#g' Completion/Unix/Command/_loadkeys
+  sed -i 's#/usr/share/keymaps#/usr/share/kbd/keymaps#g' \
+    Completion/Unix/Command/_loadkeys
 
   # Remove unneeded and conflicting completion scripts
   for _fpath in AIX BSD Cygwin Darwin Debian Mandriva openSUSE Redhat Solaris; do
-    rm -rf Completion/$_fpath
-    sed "s#\s*Completion/$_fpath/\*/\*##g" -i Src/Zle/complete.mdd
+    rm -rf "Completion/${_fpath}"
+    sed -i "s#\s*Completion/${_fpath}/\*/\*##g" Src/Zle/complete.mdd
   done
-  rm -f  Completion/Linux/Command/_{pkgtool,rpmbuild,yast}
-  rm -f  Completion/Unix/Command/_{osc,systemd}
+  rm -f Completion/Linux/Command/_{pkgtool,rpmbuild,yast}
+  rm -f Completion/Unix/Command/_{osc,systemd}
 }
 
 build() {
-  cd ${srcdir}/${pkgname}-${pkgver}
+  cd "${pkgbase}-${pkgver}"
 
-  ./configure --prefix=/usr \
-    --build=${CHOST} \
-    --host=${CHOST} \
+  ./configure \
+    --prefix=/usr \
+    --build="${CHOST}" \
+    --host="${CHOST}" \
     --docdir=/usr/share/doc/zsh \
     --enable-etcdir=/etc/zsh \
     --enable-zshenv=/etc/zsh/zshenv \
@@ -98,6 +110,7 @@ build() {
     --enable-pcre \
     --disable-cap \
     --enable-zsh-secure-free
+
   make
 }
 
@@ -107,17 +120,18 @@ package_zsh() {
   backup=('etc/zsh/zprofile' 'etc/zsh/zshenv')
   install=zsh.install
 
-  cd "${srcdir}/${pkgbase}-${pkgver}"
+  cd "${pkgbase}-${pkgver}"
+
   make DESTDIR="${pkgdir}" install
-  install -Dm644 "${srcdir}/zprofile" "${pkgdir}/etc/zsh/zprofile"
-  install -Dm644 "${srcdir}/zshenv" "${pkgdir}/etc/zsh/zshenv"
+  install -Dm644 "${srcdir}/"{zprofile,zshenv} -t "${pkgdir}/etc/zsh"
   install -Dm644 LICENCE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
 }
 
 package_zsh-doc() {
   pkgdesc='Info, HTML and PDF format of the ZSH documentation'
 
-  cd "${srcdir}/${pkgbase}-${pkgver}"
+  cd "${pkgbase}-${pkgver}"
+
   make DESTDIR="${pkgdir}" install.info
   install -Dm644 LICENCE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
 }
