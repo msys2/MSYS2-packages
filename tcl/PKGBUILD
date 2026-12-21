@@ -26,18 +26,10 @@ makedepends=(
 _archive="tcl${pkgver}"
 source=(
   "https://downloads.sourceforge.net/sourceforge/tcl/${_archive}-src.tar.gz"
-  '001-cygwin-removals.patch'
-  '002-build-info-command.patch'
-  '003-registry-update.patch'
-  '004-test-octal-literals.patch'
-  '005-buildsystem-and-ci.patch'
+  '001-no-win-cross-configure.patch'
 )
 sha256sums=('536c45543f64d6eb11832d97ba3494aacff046fbc5040273bd55258d0e448ff1'
-            '0599983f1e37b531647f19b7b37ec7243a1865a54e53be83cfef850ac78016aa'
-            'f7a36727b4669a2dc16555180be84e74d3590a3c520a9c3d577e4dc5ea3f6d4c'
-            '77c1601c5ca772de51ccbcab03bf7d9c27b5b4b4510db83a7587a82a8db2f665'
-            'b9e6a011f572efd438feac7701e4f3cf52c4dd5ecc4daa9783b5f0ea5a6813e3'
-            '68cb6e654fc7670d02acc4da11f5cce6f72a3a3a807450f249fa4ef519155050')
+            'SKIP')
 
 apply_patch_with_msg() {
   for _patch in "$@"; do
@@ -53,15 +45,11 @@ prepare() {
   rm -rf pkgs/sqlite3*
 
   apply_patch_with_msg \
-    '001-cygwin-removals.patch' \
-    '002-build-info-command.patch' \
-    '003-registry-update.patch' \
-    '004-test-octal-literals.patch' \
-    '005-buildsystem-and-ci.patch'
+    '001-no-win-cross-configure.patch'
 
-  for _dd in itcl4.3.9 tdbc1.1.15 tdbcmysql1.1.15 tdbcodbc1.1.15 tdbcpostgres1.1.15 tdbcsqlite3-1.1.15 thread3.0.8; do
+  for _dd in itcl4.3.8 tdbc1.1.15 tdbcmysql1.1.15 tdbcodbc1.1.15 tdbcpostgres1.1.15 tdbcsqlite3-1.1.15 thread3.0.7; do
     pushd pkgs/${_dd}
-      autoreconf -fiv
+    autoreconf -fiv
     popd
   done
 
@@ -79,7 +67,7 @@ build() {
     --build="${CHOST}" \
     --prefix=/usr \
     --mandir=/usr/share/man \
-    --enable-threads \
+    --disable-zipfs \
     tcl_cv_strtod_buggy=no \
     tcl_cv_sys_version=CYGWIN_NT \
     $BIT
@@ -90,7 +78,9 @@ build() {
 check() {
   cd "${_archive}/unix"
 
-  PATH="${PWD}:${PATH}" ./tclsh${pkgver%.*}.exe <<< "package require -exact Tcl ${pkgver}"
+  PATH="${PWD}:${PATH}" \
+    TCL_LIBRARY="${srcdir}/${_archive}/library" \
+    ./tclsh${pkgver%.*}.exe <<<"package require -exact Tcl ${pkgver}"
 }
 
 package_tcl() {
@@ -98,15 +88,13 @@ package_tcl() {
 
   make INSTALL_ROOT="${pkgdir}" install install-private-headers
 
-  install -Dm644 libtcl${pkgver%.*}.dll.a "${pkgdir}"/usr/lib/libtcl${pkgver%.*}.dll.a
-
   install -Dm644 ../license.terms "${pkgdir}/usr/share/licenses/${pkgbase}/LICENSE"
 
   # install build system macros
   install -Dm644 tcl.m4 "${pkgdir}"/usr/share/aclocal/tcl.m4
 
   # remove buildroot traces
-  _tclver=8.6
+  _tclver=${pkgver%.*}
   sed -e "s#${srcdir}/${_archive}/unix#/usr/lib#" \
       -e "s#${srcdir}/${_archive}#/usr/include#" \
       -e "s#'{/usr/lib} '#'/usr/lib/tcl$_tclver'#" \
@@ -115,27 +103,26 @@ package_tcl() {
   tdbcver=tdbc1.1.15
   sed -e "s#${srcdir}/${_archive}/unix/pkgs/$tdbcver#/usr/lib/$tdbcver#" \
       -e "s#${srcdir}/${_archive}/pkgs/$tdbcver/generic#/usr/include#" \
-      -e "s#${srcdir}/${_archive}/pkgs/$tdbcver/library#/usr/lib/tcl${pkgver%.*}#" \
+      -e "s#${srcdir}/${_archive}/pkgs/$tdbcver/library#/usr/lib/tcl${_tclver}#" \
       -e "s#${srcdir}/${_archive}/pkgs/$tdbcver#/usr/include#" \
       -i "${pkgdir}/usr/lib/$tdbcver/tdbcConfig.sh"
 
-  itclver=itcl4.3.9
+  itclver=itcl4.3.8
   sed -e "s#${srcdir}/${_archive}/unix/pkgs/$itclver#/usr/lib/$itclver#" \
       -e "s#${srcdir}/${_archive}/pkgs/$itclver/generic#/usr/include#" \
       -e "s#${srcdir}/${_archive}/pkgs/$itclver#/usr/include#" \
       -i "${pkgdir}/usr/lib/$itclver/itclConfig.sh"
 
   # make the default tcl version
-  ln -s "${pkgdir}/usr/bin/tclsh${pkgver%.*}.exe" "${pkgdir}/usr/bin/tclsh.exe"
-  ln -s "${pkgdir}/usr/lib/libtcl${pkgver%.*}.dll.a" "${pkgdir}/usr/lib/libtcl.dll.a"
-  ln -s "${pkgdir}/usr/lib/libtclstub${pkgver%.*}.a" "${pkgdir}/usr/lib/libtclstub.a"
-  ln -s "${pkgdir}/usr/lib/tclConfig.sh" "${pkgdir}/usr/lib/tcl${pkgver%.*}/tclConfig.sh"
+  ln -s "${pkgdir}/usr/bin/tclsh${_tclver}.exe" "${pkgdir}/usr/bin/tclsh.exe"
+  ln -s "${pkgdir}/usr/lib/libtcl${_tclver}.dll.a" "${pkgdir}/usr/lib/libtcl.dll.a"
+  ln -s "${pkgdir}/usr/lib/tclConfig.sh" "${pkgdir}/usr/lib/tcl${_tclver}/tclConfig.sh"
 
   # split package (from Alpine Linux)
   cd "${pkgdir}"
   for i in usr/include usr/lib/pkgconfig \
-   $(find usr/lib -name '*.a' -o -name '*.dll.a') \
-   $(find . -name '*.c' -o -name '*Config.sh'); do
+    $(find usr/lib -name '*.a' -o -name '*.dll.a') \
+    $(find . -name '*.c' -o -name '*Config.sh'); do
     if [ -e "$pkgdir/$i" ] || [ -L "$pkgdir/$i" ]; then
       mkdir -p ${srcdir}/tcl-devel/${i%/*}
       mv "$pkgdir/$i" ${srcdir}/tcl-devel/${i%/*}/
@@ -143,7 +130,7 @@ package_tcl() {
     fi
   done
 
-  for i in usr/share/man/man3 ; do
+  for i in usr/share/man/man3; do
     if [ -e "${pkgdir}/${i}" ] || [ -L "${pkgdir}/${i}" ]; then
       mkdir -p ${srcdir}/tcl-doc/${i%/*}
       mv "${pkgdir}/${i}" ${srcdir}/tcl-doc/${i%/*}/
