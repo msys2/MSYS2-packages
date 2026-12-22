@@ -2,10 +2,13 @@
 
 pkgbase=nghttp2
 pkgname=("nghttp2" "libnghttp2" "libnghttp2-devel")
+# aarch64-pc-cygwin cross: the library only.  The nghttp2 tools need jansson,
+# libevent and c-ares, which nothing else needs on aarch64 yet.
+[[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]] && pkgname=("libnghttp2" "libnghttp2-devel")
 pkgver=1.72.0
-pkgrel=1
+pkgrel=2
 pkgdesc='Framing layer of HTTP/2 is implemented as a reusable C library'
-arch=('i686' 'x86_64')
+arch=('i686' 'x86_64' 'aarch64')
 url='https://nghttp2.org/'
 msys2_repository_url="https://github.com/nghttp2/nghttp2"
 msys2_references=(
@@ -43,9 +46,15 @@ prepare() {
 build() {
   cd nghttp2-${pkgver}
 
+  local _xargs=()
+  if [[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]]; then
+    _xargs=(--host=aarch64-pc-cygwin --enable-lib-only)
+  fi
+
   ./configure \
     --prefix=/usr \
     --build=${CHOST} \
+    "${_xargs[@]}" \
     --enable-static=yes \
     --enable-shared=yes \
     --disable-examples \
@@ -78,7 +87,8 @@ package_libnghttp2() {
 package_libnghttp2-devel() {
   pkgdesc="nghttp2 headers and libraries"
   depends=("libnghttp2=${pkgver}")
-  depends+=('jansson-devel' 'libevent-devel' 'openssl-devel' 'libcares-devel')
+  [[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]] \
+    || depends+=('jansson-devel' 'libevent-devel' 'openssl-devel' 'libcares-devel')
 
   mkdir -p ${pkgdir}/usr/bin
   cp -rf ${srcdir}/dest/usr/include ${pkgdir}/usr/
