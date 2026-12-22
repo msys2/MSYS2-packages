@@ -3,9 +3,9 @@
 pkgbase=brotli
 pkgname=('brotli' 'brotli-devel' 'brotli-testdata')
 pkgver=1.2.1
-pkgrel=1
+pkgrel=2
 pkgdesc='Brotli compression library'
-arch=('i686' 'x86_64')
+arch=('i686' 'x86_64' 'aarch64')
 url='https://github.com/google/brotli'
 msys2_repository_url='https://github.com/google/brotli'
 msys2_references=(
@@ -27,12 +27,32 @@ sha256sums=('98d35d11a78dc453aebb7d10c3748f3f73ff78c8267c0dc697b8631f67bf7e8f')
 build() {
   cd brotli-${pkgver}
 
+  # aarch64-pc-cygwin cross: CMAKE_SYSTEM_NAME puts cmake in cross mode (MSYS
+  # gives the msys- DLL prefix), and the find root keeps it out of the host's
+  # /usr.
+  local _xcmake=()
+  if [[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]]; then
+    _xcmake=(
+      -DCMAKE_SYSTEM_NAME=MSYS
+      -DCMAKE_SYSTEM_PROCESSOR=aarch64
+      -DCMAKE_C_COMPILER=aarch64-pc-cygwin-gcc
+      -DCMAKE_RC_COMPILER=aarch64-pc-cygwin-windres
+      -DCMAKE_FIND_ROOT_PATH=/usr/aarch64-pc-cygwin/usr
+      -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER
+      -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY
+      -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY
+      -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY
+    )
+  fi
+
   cmake -GNinja -B "build-static" \
+    "${_xcmake[@]}" \
     -DCMAKE_INSTALL_PREFIX=/usr \
     -DBUILD_SHARED_LIBS=OFF
   cmake --build "build-static"
 
   cmake -GNinja -B "build-shared" \
+    "${_xcmake[@]}" \
     -DCMAKE_INSTALL_PREFIX=/usr \
     -DBUILD_SHARED_LIBS=ON
   cmake --build "build-shared"
