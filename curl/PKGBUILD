@@ -3,9 +3,9 @@
 pkgbase=curl
 pkgname=('curl' 'libcurl' 'libcurl-devel')
 pkgver=8.24.0
-pkgrel=2
+pkgrel=3
 pkgdesc="Multi-protocol file transfer utility"
-arch=('i686' 'x86_64')
+arch=('i686' 'x86_64' 'aarch64')
 url="https://curl.se/"
 msys2_repository_url="https://github.com/curl/curl"
 msys2_references=(
@@ -74,6 +74,26 @@ build() {
     _cmake_opts+=("-DCMAKE_BUILD_TYPE=Release")
   else
     _cmake_opts+=("-DCMAKE_BUILD_TYPE=Debug" "-DENABLE_DEBUG=ON")
+  fi
+
+  # aarch64-pc-cygwin cross: CMAKE_SYSTEM_NAME puts cmake in cross mode (the
+  # MSYS platform includes CYGWIN, so 0002 still applies and gives the msys-
+  # prefix); the find root and pkg-config point at the toolchain sysroot,
+  # where the aarch64 libraries are.  perl for the manuals is the host's.
+  if [[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]]; then
+    export PKG_CONFIG_LIBDIR=/usr/aarch64-pc-cygwin/usr/lib/pkgconfig
+    export PKG_CONFIG_SYSROOT_DIR=/usr/aarch64-pc-cygwin
+    _cmake_opts+=(
+      -DCMAKE_SYSTEM_NAME=MSYS
+      -DCMAKE_SYSTEM_PROCESSOR=aarch64
+      -DCMAKE_C_COMPILER=aarch64-pc-cygwin-gcc
+      -DCMAKE_RC_COMPILER=aarch64-pc-cygwin-windres
+      -DCMAKE_FIND_ROOT_PATH=/usr/aarch64-pc-cygwin/usr
+      -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER
+      -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY
+      -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY
+      -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY
+    )
   fi
 
   msg2 "Building static library"
