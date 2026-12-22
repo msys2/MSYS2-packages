@@ -1,54 +1,91 @@
 # Maintainer: Alexey Pavlov <alexpux@gmail.com>
 
+pkgbase=libyaml
 pkgname=('libyaml' 'libyaml-devel')
-pkgver=0.2.5
+pkgver=0.2.7
 pkgrel=2
 pkgdesc="YAML 1.1 library"
 arch=('i686' 'x86_64')
-url="https://pyyaml.org/wiki/LibYAML"
+url="https://yaml.org/"
 msys2_repository_url='https://github.com/yaml/libyaml'
 msys2_references=(
-  "cpe: cpe:/a:pyyaml:libyaml"
+  'archlinux: libyaml'
+  'cpe: cpe:/a:pyyaml:libyaml'
 )
 license=('spdx:MIT')
-makedepends=('autotools' 'gcc')
-source=(https://pyyaml.org/download/libyaml/yaml-${pkgver}.tar.gz
-        'yaml-0.1.7-fix-undefined.patch')
-sha256sums=('c642ae9b75fee120b2d96c712538bd2cf283228d2337df2cf2988e3c02678ef4'
-            'fba2535decf076c0a6b260db01e163e665c5fc92fe7edaa90246d31810082387')
+makedepends=(
+  'cmake'
+  'gcc'
+  'ninja'
+)
+source=(
+  "https://github.com/yaml/libyaml/archive/${pkgver}/${pkgbase}-${pkgver}.tar.gz"
+  "0001-cmake-msys-soversion-and-pkgconfig.patch"
+)
+sha256sums=('7f76964485c67dc4e1537fdfd4ad5c8772bcef501c5451b617e43f831034994e'
+            '76e8f228c29c779aeabcb48c2fa66c2e09e09a714b329645db5b847326c8ca65')
 
 prepare() {
-  cd "${srcdir}/yaml-${pkgver}"
+  cd "${srcdir}/${pkgbase}-${pkgver}"
 
-  patch -p1 -i ${srcdir}/yaml-0.1.7-fix-undefined.patch
-
-  autoreconf -fiv
+  patch -Np1 -i "${srcdir}/0001-cmake-msys-soversion-and-pkgconfig.patch"
 }
 
 build() {
-  cd "${srcdir}/yaml-${pkgver}"
-  ./configure \
-     --build=${CHOST} \
-     --prefix=/usr
+  local -a _common_options=(
+    -Wno-author
+    -G Ninja
+    -DCMAKE_INSTALL_PREFIX=/usr
+    -DINSTALL_CMAKE_DIR=lib/cmake/yaml
+    -DBUILD_TESTING=OFF
+  )
 
-  make
-  make DESTDIR="$srcdir/dest" install
-  install -m644 -D License ${srcdir}/dest/usr/share/licenses/${pkgname}/LICENSE
+  if check_option "debug" "n"; then
+    _common_options+=("-DCMAKE_BUILD_TYPE=Release")
+  else
+    _common_options+=("-DCMAKE_BUILD_TYPE=Debug")
+  fi
+
+  # Static build
+  cmake \
+    -B "build-static-${CARCH}" \
+    -S "${pkgbase}-${pkgver}" \
+    "${_common_options[@]}" \
+    -DBUILD_SHARED_LIBS=OFF
+
+  cmake --build "build-static-${CARCH}"
+
+  # Shared build
+  cmake \
+    -B "build-shared-${CARCH}" \
+    -S "${pkgbase}-${pkgver}" \
+    "${_common_options[@]}" \
+    -DBUILD_SHARED_LIBS=ON
+
+  cmake --build "build-shared-${CARCH}"
+
+  DESTDIR="${srcdir}/dest" cmake --install "build-static-${CARCH}"
+  DESTDIR="${srcdir}/dest" cmake --install "build-shared-${CARCH}"
+}
+
+check() {
+  cmake -DBUILD_TESTING=ON -B "build-shared-${CARCH}" -S "${pkgbase}-${pkgver}"
+  cmake --build "build-shared-${CARCH}"
+  PATH="${srcdir}/build-shared-${CARCH}:${PATH}" \
+    ctest --test-dir "build-shared-${CARCH}" --output-on-failure
 }
 
 package_libyaml() {
-  groups=('libraries')
-
-  install -dm755 ${pkgdir}/usr/bin
-  install -m755 -t ${pkgdir}/usr/bin ${srcdir}/dest/usr/bin/*.dll
-  cp -rf ${srcdir}/dest/usr/share ${pkgdir}/usr/
+  mkdir -p "${pkgdir}/usr/bin"
+  cp -f "${srcdir}/dest/usr/bin/"*.dll "${pkgdir}/usr/bin/"
+  install -Dm644 "${srcdir}/${pkgbase}-${pkgver}/License" \
+    "${pkgdir}/usr/share/licenses/${pkgbase}/LICENSE"
 }
 
 package_libyaml-devel() {
-  groups=('development')
   depends=("libyaml=${pkgver}")
 
-  install -dm755 ${pkgdir}/usr
-  cp -rf ${srcdir}/dest/usr/include ${pkgdir}/usr/
-  cp -rf ${srcdir}/dest/usr/lib ${pkgdir}/usr/
+  mkdir -p "${pkgdir}/usr"
+  cp -rf "${srcdir}/dest/usr/include" "${pkgdir}/usr/"
+  cp -rf "${srcdir}/dest/usr/lib" "${pkgdir}/usr/"
 }

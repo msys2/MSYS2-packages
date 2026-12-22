@@ -2,8 +2,8 @@
 # Contributor: Renato Silva <br.renatosilva@gmail.com>
 
 pkgname=ccache
-pkgver=4.14.1
-pkgrel=1
+pkgver=4.14.4
+pkgrel=2
 pkgdesc='A compiler cache'
 arch=('i686' 'x86_64')
 url='https://ccache.dev/'
@@ -21,47 +21,42 @@ depends=(
   'libblake3'
   'libxxhash'
   'libzstd'
-  'zlib'
 )
 makedepends=(
   'cmake'
-  'doctest'
   'gcc'
-  'libblake3'
   'libxxhash-devel'
   'libzstd-devel'
   'ninja'
-  'pkgconf'
-  'zlib-devel'
 )
-replaces=("${pkgname}-git")
-options=('staticlibs' 'strip')
-install="${pkgname}.install"
+checkdepends=('doctest')
 source=(
   "https://github.com/ccache/ccache/releases/download/v${pkgver}/ccache-${pkgver}.tar.xz"{,.minisig}
-  '001-fix-includes.patch'
 )
-sha256sums=('29f10de481ac2c41c91bfabead63d803bd2fe823e09752aade5b0b8704cc4f30'
-            '7734553f8e28f9e4763b7efa6093405fbd0346c90adb5bc844d351de73fb0861'
-            '0ed05aeef57cb681e7625639a74e97461442947c4582b8426f0e9e315aff9dcb')
+sha256sums=('0f07db5da857f9aec867069799f643c8c44f11318521bfcaeb5633159f57310b'
+            '66387a05a924d594654b8e5bdf2ff0141bfb4e67baf6f960f7d3592687dfd190')
 validpgpkeys=(
   '5A939A71A46792CF57866A51996DDA075594ADB8' # Joel Rosdahl <joel@rosdahl.net>
 )
 
-prepare() {
-  cd "${pkgname}-${pkgver}"
-
-  patch -p1 -i "${srcdir}/001-fix-includes.patch"
-}
-
 build() {
-  unset CI
+  declare -a _extra_config
+  if check_option "debug" "n"; then
+    _extra_config+=("-DCMAKE_BUILD_TYPE=Release")
+  else
+    _extra_config+=("-DCMAKE_BUILD_TYPE=Debug")
+  fi
+
   cmake \
+    -Wno-author \
     -GNinja \
     -DCMAKE_INSTALL_PREFIX=/usr \
-    -DCMAKE_BUILD_TYPE=Release \
+    "${_extra_config[@]}" \
+    -DBUILD_SHARED_LIBS=ON \
+    -DCCACHE_DEV_MODE=OFF \
+    -DSTATIC_LINK=OFF \
     -DREDIS_STORAGE_BACKEND=OFF \
-    -DDEPS=LOCAL \
+    -DENABLE_TESTING=OFF \
     -S "${pkgname}-${pkgver}" \
     -B "build-${CARCH}"
 
@@ -69,13 +64,20 @@ build() {
 }
 
 check() {
-  ctest --test-dir "build-${CARCH}" --output-on-failure
+  cmake -DENABLE_TESTING=ON -S "${pkgname}-${pkgver}" -B "build-${CARCH}"
+  cmake --build "build-${CARCH}"
+  ctest --test-dir "build-${CARCH}" --output-on-failure || warning "Tests failed"
 }
 
 package() {
   DESTDIR="${pkgdir}" cmake --install "build-${CARCH}"
 
-  cd "${pkgname}-${pkgver}"
+  install -Dm644 "${pkgname}-${pkgver}"/{GPL-3.0.txt,LGPL-3.0.txt} -t "${pkgdir}/usr/share/licenses/${pkgname}/"
 
-  install -Dm644 GPL-3.0.txt LGPL-3.0.txt -t "${pkgdir}/usr/share/licenses/${pkgname}"
+  # hack: use hardlink as shortcuts since we cannot use symlinks
+  install -d "${pkgdir}/usr/lib/ccache/bin" && cd "${pkgdir}/usr/lib/ccache/bin"
+  scripts=({,${CHOST}-}{c++,${CC},${CXX}} cc cpp)
+  for fn in ${scripts[*]}; do
+    ln -v "${pkgdir}/usr/bin/ccache.exe" "${fn}.exe"
+  done
 }

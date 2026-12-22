@@ -1,0 +1,388 @@
+From 7f6bbb6ee2a87252206382adcfaf7bed0268db1f Mon Sep 17 00:00:00 2001
+From: Alexey Pavlov <alexpux@gmail.com>
+Date: Tue, 5 Nov 2013 00:30:05 +0400
+Subject: [PATCH 05/10] perl-5.36.0-msys2
+
+---
+ Configure                               |  6 +++---
+ Cross/Makefile-cross-SH                 |  4 ++--
+ Makefile.SH                             |  4 ++--
+ configpm                                |  2 +-
+ cpan/Archive-Tar/t/04_resolved_issues.t |  2 +-
+ cpan/IPC-SysV/t/ipcsysv.t               |  4 ++--
+ cpan/Win32/Makefile.PL                  |  2 +-
+ cpan/Win32/t/Unicode.t                  | 14 ++++++++------
+ cpan/autodie/t/chown.t                  |  2 +-
+ cpan/autodie/t/version_tag.t            |  2 +-
+ ext/DynaLoader/DynaLoader_pm.PL         |  1 +
+ ext/NDBM_File/Makefile.PL               |  2 +-
+ ext/ODBM_File/Makefile.PL               |  2 +-
+ ext/POSIX/t/wrappers.t                  |  2 ++
+ hints/cygwin.sh                         | 13 ++-----------
+ t/io/fs.t                               |  9 ++++++---
+ t/io/pvbm.t                             |  2 +-
+ t/lib/cygwin.t                          |  2 +-
+ t/op/require_errors.t                   |  1 +
+ t/op/stat.t                             |  7 ++++---
+ t/porting/exec-bit.t                    |  2 +-
+ t/porting/globvar.t                     |  2 +-
+ utils/perlbug.PL                        |  4 ++--
+ 23 files changed, 46 insertions(+), 45 deletions(-)
+
+diff --git a/Configure b/Configure
+index 4f2fa13..1a2fcc3 100755
+--- a/Configure
++++ b/Configure
+@@ -8744,10 +8744,10 @@ true)
+ 			dflt=libperl.$so
+ 			;;
+ 		cygwin*) # ld links now against the dll directly
+-			majmin="cygperl5_${patchlevel}_${subversion}.${so}"
++			majmin="msys-perl5_${patchlevel}_${subversion}.${so}"
+ 			majonly=`echo $patchlevel $subversion |
+ 				$awk '{printf "%03d%03d", $1, $2}'`
+-			majonly=cygperl5.$majonly.$so
++			majonly=msys-perl5.$majonly.$so
+ 			dflt=$majmin
+ 			;;
+ 		*)	# Try to guess based on whether libc has major.minor.
+@@ -23923,7 +23923,7 @@ BeOS BIG_ENDIAN BIT_MSF BSD bsd bsd43 bsd4_2 BSD4_3 bsd4_3 bsd4_4
+ BSDCOMPAT bsdi BSD_4_3 BSD_4_4 BSD_NET2 BSD_TIME BSD_TYPES bull
+ byteorder byte_order
+ c cadmus clang clipper CMU COFF COMPILER_VERSION concurrent
+-convex cpu CRAY cray CRAYMPP ctix CX_UX CYGWIN
++convex cpu CRAY cray CRAYMPP ctix CX_UX MSYS CYGWIN
+ DECC DGUX DGUX_SOURCE DJGPP dmert DOLPHIN DPX2 DSO Dynix DynixPTX
+ ELF encore EPI EXTENSIONS
+ FAVOR_BSD FILE_OFFSET_BITS FORTIFY_SOURCE FreeBSD
+diff --git a/Cross/Makefile-cross-SH b/Cross/Makefile-cross-SH
+index 0abd0a4..e98d69e 100644
+--- a/Cross/Makefile-cross-SH
++++ b/Cross/Makefile-cross-SH
+@@ -940,7 +940,7 @@ _mopup:
+ 	-rm -f perl.third lib*.so.perl.third perl.3log t/perl.third t/perl.3log
+ 	-rm -f perl.pixie lib*.so.perl.pixie lib*.so.Addrs
+ 	-rm -f perl.Addrs perl.Counts t/perl.Addrs t/perl.Counts *perl.xok
+-	-rm -f cygwin.c libperl*.def libperl*.dll cygperl*.dll *.exe.stackdump
++	-rm -f cygwin.c libperl*.def libperl*.dll cygperl*.dll msys-perl*.dll *.exe.stackdump
+ 	-rm -f perl$(EXE_EXT) miniperl$(EXE_EXT) $(LIBPERL) libperl.*
+ 	-rm -f config.over
+ 
+diff --git a/Makefile.SH b/Makefile.SH
+index 8732bb9..195e7cf 100755
+--- a/Makefile.SH
++++ b/Makefile.SH
+@@ -1373,7 +1373,7 @@ _mopup:
+ 	-rm -f perl.exp ext.libs $(generated_pods) uni.data $(mini_only_objs) pod/roffitall
+ 	-rm -f perl.export perl.dll perl.libexp perl.map perl.def
+ 	-rm -f *perl.xok
+-	-rm -f cygwin.c libperl*.def libperl*.dll cygperl*.dll *.exe.stackdump
++	-rm -f cygwin.c libperl*.def libperl*.dll cygperl*.dll msys-perl*.dll *.exe.stackdump
+ 	-rm -f $(PERL_EXE) $(MINIPERL_EXE) $(LIBPERL) libperl.*
+ 	-rm -f config.arch config.over $(DTRACE_H)
+ 
+@@ -1544,7 +1544,7 @@ case "$targethost" in
+ '') $spitshell >>$Makefile <<'!NO!SUBS!'
+ test_prep test-prep: test_prep_pre $(MINIPERL_EXE) $(unidatafiles) $(PERL_EXE) \
+ 	$(dynamic_ext) $(TEST_PERL_DLL) runtests $(generated_pods) common_build
+-	cd t && (rm -f $(PERL_EXE); $(LNS) ../$(PERL_EXE) $(PERL_EXE))
++	cd t && (rm -f $(PERL_EXE) $(LIBPERL); $(LNS) ../$(PERL_EXE) $(PERL_EXE); $(LNS) ../$(LIBPERL) $(LIBPERL))
+ 
+ !NO!SUBS!
+ ;;
+diff --git a/configpm b/configpm
+index 0c46b9e..0194d76 100755
+--- a/configpm
++++ b/configpm
+@@ -465,7 +465,7 @@ EOT
+ my $osname = fetch_string({}, 'osname');
+ my $from = $osname eq 'VMS' ? 'PERLSHR image' : 'binary (from libperl)';
+ my $env_cygwin = $osname eq 'cygwin'
+-    ? 'push @env, "CYGWIN=\"$ENV{CYGWIN}\"" if $ENV{CYGWIN};' . "\n" : "";
++    ? 'push @env, "MSYS=\"$ENV{MSYS}\"" if $ENV{MSYS};' . "\n" : "";
+ 
+ $heavy_txt .= sprintf uncomment <<'ENDOFBEG', $osname, $osname, $from, $osname, $env_cygwin;
+ #    # This file was created by configpm when Perl was built. Any changes
+diff --git a/cpan/Archive-Tar/t/04_resolved_issues.t b/cpan/Archive-Tar/t/04_resolved_issues.t
+index b3566a1..0388789 100644
+--- a/cpan/Archive-Tar/t/04_resolved_issues.t
++++ b/cpan/Archive-Tar/t/04_resolved_issues.t
+@@ -200,7 +200,7 @@ SKIP: {
+ ### bug #78030
+ ### tests for symlinks with relative paths
+ ### seen on MSWin32
+-if ($^O ne 'msys') # symlink tests fail on Windows/msys2
++if ($^O ne 'msys' && $^O ne 'cygwin') # symlink tests fail on Windows/msys2
+ {   ok( 1,                      "Testing bug 78030" );
+ 		my $archname = 'tmp-symlink.tar.gz';
+ 		{	#build archive
+diff --git a/cpan/IPC-SysV/t/ipcsysv.t b/cpan/IPC-SysV/t/ipcsysv.t
+index 8bbea07..b2e4647 100644
+--- a/cpan/IPC-SysV/t/ipcsysv.t
++++ b/cpan/IPC-SysV/t/ipcsysv.t
+@@ -49,11 +49,11 @@ It may be that the cygserver service isn't running.
+ 
+ EOM
+ 
+-      diag(<<EOM) unless exists $ENV{CYGWIN} && $ENV{CYGWIN} eq 'server';
++      diag(<<EOM) unless exists $ENV{MSYS} && $ENV{MSYS} eq 'server';
+ You also may have to set the CYGWIN environment variable
+ to 'server' before running the test suite:
+ 
+-  export CYGWIN=server
++  export MSYS=server
+ 
+ EOM
+     }
+diff --git a/cpan/Win32/Makefile.PL b/cpan/Win32/Makefile.PL
+index 90ad660..6ab66d8 100644
+--- a/cpan/Win32/Makefile.PL
++++ b/cpan/Win32/Makefile.PL
+@@ -22,7 +22,7 @@ my %param = (
+ $param{NO_META} = 1 if eval "$ExtUtils::MakeMaker::VERSION" >= 6.10_03;
+ 
+ if ($^O eq 'cygwin') {
+-    $param{LIBS} = ['-L/lib/w32api -lole32 -lversion -luserenv -lnetapi32 -lwinhttp']
++    $param{LIBS} = ['-L/usr/lib/w32api -lole32 -lversion -luserenv -lnetapi32 -lwinhttp']
+ }
+ else {
+     $param{LIBS} = ['-luserenv -lwinhttp']
+diff --git a/cpan/autodie/t/chown.t b/cpan/autodie/t/chown.t
+index d4425ac..747dc29 100644
+--- a/cpan/autodie/t/chown.t
++++ b/cpan/autodie/t/chown.t
+@@ -5,7 +5,7 @@ use constant NO_SUCH_FILE => "this_file_had_better_not_exist";
+ use autodie;
+ use File::Temp qw(tempfile);
+ 
+-if ($^O eq 'MSWin32') {
++if ($^O eq 'MSWin32' or $^O eq 'cygwin') {
+     plan skip_all => 'chown() seems to always succeed on Windows';
+ }
+ 
+diff --git a/cpan/autodie/t/version_tag.t b/cpan/autodie/t/version_tag.t
+index 4860a49..9bc8178 100644
+--- a/cpan/autodie/t/version_tag.t
++++ b/cpan/autodie/t/version_tag.t
+@@ -63,7 +63,7 @@ is($@,"","chown wasn't supported in 2.13");
+ 
+ SKIP: {
+ 
+-    if ($^O eq "MSWin32") { skip("chown() on Windows always succeeds.", 1) }
++    if ($^O eq "MSWin32" or $^O eq 'cygwin') { skip("chown() on Windows always succeeds.", 1) }
+ 
+     eval {
+         use autodie;
+diff --git a/ext/DynaLoader/DynaLoader_pm.PL b/ext/DynaLoader/DynaLoader_pm.PL
+index 5506dd3..90d21cf 100644
+--- a/ext/DynaLoader/DynaLoader_pm.PL
++++ b/ext/DynaLoader/DynaLoader_pm.PL
+@@ -482,6 +482,7 @@ sub dl_findfile {
+             push(@names,"$_.$dl_dlext")    unless m/\.$dl_dlext$/o;
+             push(@names,"$_.$dl_so")     unless m/\.$dl_so$/o;
+ 	    <<$^O-eq-cygwin>>
++            push(@names,"msys-$_.$dl_so")  unless m:/:;
+             push(@names,"cyg$_.$dl_so")  unless m:/:;
+ 	    <</$^O-eq-cygwin>>
+             push(@names,"lib$_.$dl_so")  unless m:/:;
+diff --git a/ext/NDBM_File/Makefile.PL b/ext/NDBM_File/Makefile.PL
+index fe2cb40..85e6f30 100644
+--- a/ext/NDBM_File/Makefile.PL
++++ b/ext/NDBM_File/Makefile.PL
+@@ -1,7 +1,7 @@
+ use ExtUtils::MakeMaker;
+ WriteMakefile(
+     NAME	=> 'NDBM_File',
+-    LIBS => ["-L/usr/local/lib -lndbm", "-ldbm -lucb"],
++    LIBS => ["-lgdbm -lgdbm_compat"],
+     XSPROTOARG => '-noprototypes', 		# XXX remove later?
+     VERSION_FROM => 'NDBM_File.pm',
+ );
+diff --git a/ext/ODBM_File/Makefile.PL b/ext/ODBM_File/Makefile.PL
+index 0ae31f9..76f8f4f 100644
+--- a/ext/ODBM_File/Makefile.PL
++++ b/ext/ODBM_File/Makefile.PL
+@@ -1,7 +1,7 @@
+ use ExtUtils::MakeMaker;
+ WriteMakefile(
+     NAME	=> 'ODBM_File',
+-    LIBS => ["-ldbm -lucb"],
++    LIBS => ["-lgdbm -lgdbm_compat"],
+     XSPROTOARG => '-noprototypes', 		# XXX remove later?
+     VERSION_FROM => 'ODBM_File.pm', 
+ );
+diff --git a/ext/POSIX/t/wrappers.t b/ext/POSIX/t/wrappers.t
+index 3683e7a..426c578 100644
+--- a/ext/POSIX/t/wrappers.t
++++ b/ext/POSIX/t/wrappers.t
+@@ -179,7 +179,9 @@ foreach ([undef, !!0, 'chdir', NOT_HERE],
+     my $func = do {no strict 'refs'; \&{"POSIX::$name"}};
+ 
+  SKIP: {
++        skip("chown() does not work with MSYS2", 2) if $name eq 'chown' and $^O eq 'cygwin';
+         skip("$name() is not available", 2) if $skip && !$Config{$skip};
++
+ 	$! = 0;
+ 	is(&$func(@args), $expect, $name);
+ 	isnt($!, '', "$name reported an error");
+diff --git a/hints/cygwin.sh b/hints/cygwin.sh
+index 158e89d..b98212a 100644
+--- a/hints/cygwin.sh
++++ b/hints/cygwin.sh
+@@ -27,7 +27,7 @@
+ libswanted=`echo " $libswanted " | sed -e 's/ util / /g'`
+ test -z "$ignore_versioned_solibs" && ignore_versioned_solibs='y'
+ test -z "$usenm" && usenm='no'
+-test -z "$libc" && libc='/usr/lib/libcygwin.a'
++test -z "$libc" && libc='/usr/lib/libmsys-2.0.a'
+ test -z "$loclibpth" && loclibpth=' '
+ test -z "$glibpth" && glibpth=' '
+ test -z "$plibpth" && plibpth=' '
+@@ -38,7 +38,7 @@
+ test -z "$optimize" && optimize='-O3'
+ man3ext='3pm'
+ test -z "$use64bitint" && use64bitint='define'
+-test -z "$useithreads" && useithreads='define'
++test -z "$usethreads" && usethreads='define'
+ test -z "$usemymalloc" && usemymalloc='undef'
+ ccflags="$ccflags -D_GNU_SOURCE"
+ # - otherwise i686-cygwin
+diff --git a/t/io/fs.t b/t/io/fs.t
+index 9cda3e9..1540c74 100644
+--- a/t/io/fs.t
++++ b/t/io/fs.t
+@@ -59,7 +59,7 @@ my $needs_fh_reopen =
+ $needs_fh_reopen = 1 if (defined &Win32::IsWin95 && Win32::IsWin95());
+ 
+ my $skip_mode_checks =
+-    $^O eq 'cygwin' && $ENV{CYGWIN} !~ /ntsec/;
++    $^O eq 'cygwin' && $ENV{MSYS} !~ /ntsec/;
+ 
+ plan tests => 61;
+ 
+@@ -183,7 +183,10 @@ SKIP: {
+ SKIP: {
+     skip "no fchmod", 7 unless ($Config{d_fchmod} || "") eq "define";
+     ok(open(my $fh, "<", "a"), "open a");
+-    is(chmod(0, $fh), 1, "fchmod");
++    SKIP: {
++        skip "no mode checks", 1 if $skip_mode_checks;
++        is(chmod(0, $fh), 1, "fchmod");
++    }
+     $mode = (stat "a")[2];
+     SKIP: {
+         skip "no mode checks", 1 if $skip_mode_checks;
+@@ -396,7 +399,7 @@ SKIP: {
+ # check if rename() can be used to just change case of filename
+ SKIP: {
+     skip "Works in Cygwin only if check_case is set to relaxed", 1
+-      if ($ENV{'CYGWIN'} && ($ENV{'CYGWIN'} =~ /check_case:(?:adjust|strict)/));
++      if ($ENV{'MSYS'} && ($ENV{'MSYS'} =~ /check_case:(?:adjust|strict)/));
+ 
+     chdir "./$tmpdir";
+     open(FH,'>x') || die "Can't create x";
+diff --git a/t/io/pvbm.t b/t/io/pvbm.t
+index 2affbac..7e09108 100644
+--- a/t/io/pvbm.t
++++ b/t/io/pvbm.t
+@@ -67,7 +67,7 @@ sub PVBM () { 'foo' }
+     ok (!eval { chmod 0600, \$pvbm }, 'chmod(PVBM ref) fails');
+ 
+     SKIP: {
+-        skip('chown() not implemented on Win32', 2) if $^O eq 'MSWin32';
++        skip('chown() not implemented on Win32', 2) if $^O eq 'MSWin32' or $^O eq 'cygwin';
+         ok (!eval { chown 0, 0, $pvbm }, 'chown(PVBM) fails');
+         ok (!eval { chown 0, 0, \$pvbm }, 'chown(PVBM ref) fails');
+     }
+diff --git a/t/lib/cygwin.t b/t/lib/cygwin.t
+index ba86170..4579f1a 100644
+--- a/t/lib/cygwin.t
++++ b/t/lib/cygwin.t
+@@ -41,7 +41,7 @@ chdir($pwd);
+ is(Cygwin::win_to_posix_path($winpath, 1), "/", "win to absolute posix path");
+ 
+ my $mount = join '', `/usr/bin/mount`;
+-$mount =~ m|on /usr/bin type .+ \((\w+)[,\)]|m;
++$mount =~ m|on (?:/usr)?/bin type .+ \((\w+)[,\)]|m;
+ my $binmode = $1 =~ /binmode|binary/;
+ is(Cygwin::is_binmount("/"),  $binmode ? 1 : '', "check / for binmount");
+ 
+diff --git a/t/op/require_errors.t b/t/op/require_errors.t
+index 01458fe..ef91d36 100644
+--- a/t/op/require_errors.t
++++ b/t/op/require_errors.t
+@@ -173,6 +173,7 @@ chmod 0333, $mod_file;
+ 
+ SKIP: {
+     skip_if_miniperl("these modules may not be available to miniperl", 2);
++    skip "Can't test permissions meaningfully using MSYS2", 2 if $^O eq 'cygwin';
+ 
+     push @INC, '../lib';
+     require Cwd;
+diff --git a/t/op/stat.t b/t/op/stat.t
+index 056d719..be5672c 100644
+--- a/t/op/stat.t
++++ b/t/op/stat.t
+@@ -47,7 +47,7 @@ my $Is_MPRAS   = $^O =~ /svr4/ && -f '/etc/.relid';
+ my $Is_Android = $^O =~ /android/;
+ my $Is_Dfly    = $^O eq 'dragonfly';
+ 
+-my $Is_Dosish  = $Is_OS2 || $Is_MSWin32;
++my $Is_Dosish  = $Is_OS2 || $Is_MSWin32 || $^O eq 'cygwin';
+ 
+ my $ufs_no_ctime = ($Is_Dfly || $Is_Darwin) && (() = `df -t ufs . 2>/dev/null`) == 2;
+ 
+@@ -193,7 +193,7 @@ ok(-s $tmpfile,     '   and -s');
+ ok( chmod(0000, $tmpfile),     'chmod 0000' );
+ 
+ SKIP: {
+-    skip "-r, -w and -x have different meanings on VMS", 3 if $Is_VMS;
++    skip "-r, -w and -x have different meanings on VMS/DOS", 3 if $Is_VMS or $Is_Dosish;
+ 
+     SKIP: {
+         # Going to try to switch away from root.  Might not work.
+@@ -567,7 +567,8 @@ SKIP:
+ 	skip "Can't check if admin user in miniperl", 1
+ 	  if $^O =~ /^(cygwin|MSWin32|msys)$/ && is_miniperl();
+ 	skip "Readable by group/other means readable by me on $^O", 1 if $^O eq 'VMS'
+-          or ($^O =~ /^(cygwin|MSWin32|msys)$/ and Win32::IsAdminUser());
++          or ($^O =~ /^(cygwin|MSWin32)$/ and Win32::IsAdminUser());
++	skip "Unix permissions are meaningless with MSYS2", 1 if $^O eq 'cygwin';
+ 	lstat($tmpfile);
+ 	-T _;
+ 	ok(eval { lstat _ },
+diff --git a/t/porting/exec-bit.t b/t/porting/exec-bit.t
+index 3e80f84..1a8754c 100644
+--- a/t/porting/exec-bit.t
++++ b/t/porting/exec-bit.t
+@@ -18,7 +18,7 @@ sub has_shebang {
+ }
+ 
+ require './test.pl';
+-if ( $^O eq "MSWin32" ) {
++if ( $^O eq "MSWin32" or $^O eq 'cygwin' ) {
+   skip_all( "-x on MSWin32 only indicates file has executable suffix. Try Cygwin?" );
+ }
+ 
+diff --git a/utils/perlbug.PL b/utils/perlbug.PL
+index 4448160..a443010 100644
+--- a/utils/perlbug.PL
++++ b/utils/perlbug.PL
+@@ -76,7 +76,7 @@ BEGIN {
+     eval { require Mail::Send;};
+     $::HaveSend = ($@ eq "");
+     eval { require Mail::Util; } ;
+-    $::HaveUtil = ($@ eq "");
++    $::HaveUtil = (!$ENV{PERL_BUILD_PACKAGING} and $@ eq "");
+     # use secure tempfiles wherever possible
+     eval { require File::Temp; };
+     $::HaveTemp = ($@ eq "");
+@@ -748,7 +748,7 @@ EOF
+     my @env =
+         qw(PATH LD_LIBRARY_PATH LANG PERL_BADLANG SHELL HOME LOGDIR LANGUAGE);
+     push @env, $Config{ldlibpthname} if $Config{ldlibpthname} ne '';
+-    push @env, grep /^(?:PERL|LC_|LANG|CYGWIN)/, keys %ENV;
++    push @env, grep /^(?:PERL|LC_|LANG|CYGWIN|MSYS)/, keys %ENV;
+     my %env;
+     @env{@env} = @env;
+     for my $env (sort keys %env) {

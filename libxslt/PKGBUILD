@@ -3,73 +3,110 @@
 pkgbase=libxslt
 pkgname=('libxslt' 'libxslt-devel')
 pkgver=1.1.45
-pkgrel=1
+pkgrel=2
 pkgdesc="XML stylesheet transformation library"
 arch=('i686' 'x86_64')
 url="https://gitlab.gnome.org/GNOME/libxslt/-/wikis/"
 msys2_repository_url='https://gitlab.gnome.org/GNOME/libxslt'
 msys2_references=(
-  "cpe: cpe:/a:xmlsoft:libxslt"
+  'archlinux: libxslt'
+  'cpe: cpe:/a:xmlsoft:libxslt'
 )
 license=('spdx:MIT')
-makedepends=('gcc' 'libxml2-devel' 'libgcrypt-devel' 'autotools')
+makedepends=(
+  'cmake'
+  'gcc'
+  'libgcrypt-devel'
+  'libxml2-devel'
+  'ninja'
+)
 checkdepends=('docbook-xml')
-source=("https://gitlab.gnome.org/GNOME/libxslt/-/archive/v${pkgver}/libxslt-v${pkgver}.tar.gz")
-sha256sums=('4298285dfe7220ddfc1908e97b0cf3a67134e6d2d0f1af17c38220eba57477ab')
+source=(
+  "https://gitlab.gnome.org/GNOME/libxslt/-/archive/v${pkgver}/libxslt-v${pkgver}.tar.gz"
+  "0001-cmake-msys-cygwin-fixes.patch"
+)
+sha256sums=('4298285dfe7220ddfc1908e97b0cf3a67134e6d2d0f1af17c38220eba57477ab'
+            '49feb93a695722f909993c3b5deccdda179f5b41d9f14ad4d1525c914617106a')
 
 prepare() {
   cd "${srcdir}/${pkgbase}-v${pkgver}"
 
-  autoreconf -fi
+  patch -Np1 -i "${srcdir}/0001-cmake-msys-cygwin-fixes.patch"
 }
 
 build() {
-  cd "${srcdir}/${pkgbase}-v${pkgver}"
+  local -a _common_options=(
+    -G Ninja
+    -DCMAKE_INSTALL_PREFIX=/usr
+    -DLIBXSLT_WITH_CRYPTO=ON
+    -DLIBXSLT_WITH_DEBUGGER=ON
+    -DLIBXSLT_WITH_PROFILER=ON
+    -DLIBXSLT_WITH_PYTHON=OFF
+    -DLIBXSLT_WITH_TESTS=OFF
+    -DLIBXSLT_WITH_THREADS=ON
+    -DLIBXSLT_WITH_XSLT_DEBUG=ON
+  )
 
-  export lt_cv_deplibs_check_method='pass_all'
-  ./configure \
-    --build=${CHOST} \
-    --host=${CHOST} \
-    --target=${CHOST} \
-    --prefix=/usr \
-    --sysconfdir=/etc \
-    --localstatedir=/var \
-    --enable-shared \
-    --enable-static \
-    --with-crypto \
-    --with-debugger \
-    --with-python=no
+  if check_option "debug" "n"; then
+    _common_options+=("-DCMAKE_BUILD_TYPE=Release")
+  else
+    _common_options+=("-DCMAKE_BUILD_TYPE=Debug")
+  fi
 
-  make
-  make DESTDIR=${srcdir}/dest install
+  # Static build
+  cmake \
+    -B "build-static-${CARCH}" \
+    -S "${pkgbase}-v${pkgver}" \
+    "${_common_options[@]}" \
+    -DBUILD_SHARED_LIBS=OFF \
+    -DLIBXSLT_WITH_MODULES=OFF \
+    -DLIBXSLT_WITH_PROGRAMS=OFF
+
+  cmake --build "build-static-${CARCH}"
+
+  # Shared build
+  cmake \
+    -B "build-shared-${CARCH}" \
+    -S "${pkgbase}-v${pkgver}" \
+    "${_common_options[@]}" \
+    -DBUILD_SHARED_LIBS=ON \
+    -DLIBXSLT_WITH_MODULES=ON \
+    -DLIBXSLT_WITH_PROGRAMS=ON
+
+  cmake --build "build-shared-${CARCH}"
+
+  DESTDIR="${srcdir}/dest" cmake --install "build-static-${CARCH}"
+  DESTDIR="${srcdir}/dest" cmake --install "build-shared-${CARCH}"
 }
 
 check() {
-  cd "${srcdir}/${pkgbase}-v${pkgver}"
-  make check
+  cmake -DLIBXSLT_WITH_TESTS=ON -B "build-shared-${CARCH}" -S "${pkgbase}-v${pkgver}"
+  cmake --build "build-shared-${CARCH}"
+  PATH="${srcdir}/build-shared-${CARCH}:${PATH}" \
+    ctest --test-dir "build-shared-${CARCH}" --output-on-failure
 }
 
 package_libxslt() {
   depends=('libxml2' 'libgcrypt')
-  groups=('libraries')
 
-  mkdir -p ${pkgdir}/usr/share
-  cp -rf ${srcdir}/dest/usr/bin ${pkgdir}/usr/
-  rm -f ${pkgdir}/usr/bin/*-config
-  cp -rf ${srcdir}/dest/usr/share/man ${pkgdir}/usr/share/
-  install -Dm644 ${srcdir}/${pkgbase}-v${pkgver}/Copyright "${pkgdir}/usr/share/licenses/${pkgbase}/Copyright"
+  mkdir -p "${pkgdir}/usr/share"
+  cp -rf "${srcdir}/dest/usr/bin" "${pkgdir}/usr/"
+
+  rm -f "${pkgdir}/usr/bin/"*-config
+
+  cp -rf "${srcdir}/dest/usr/share/man" "${pkgdir}/usr/share/"
+
+  install -Dm644 "${srcdir}/${pkgbase}-v${pkgver}/Copyright" \
+    "${pkgdir}/usr/share/licenses/${pkgbase}/Copyright"
 }
 
 package_libxslt-devel() {
   pkgdesc="Libxslt headers and libraries"
-  groups=('development')
-  options=('staticlibs')
   depends=("libxslt=${pkgver}" 'libxml2-devel' 'libgcrypt-devel')
 
-  mkdir -p ${pkgdir}/usr/{bin,share}
-  cp -f ${srcdir}/dest/usr/bin/*-config ${pkgdir}/usr/bin/
-  cp -rf ${srcdir}/dest/usr/include ${pkgdir}/usr/
-  cp -rf ${srcdir}/dest/usr/lib ${pkgdir}/usr/
-  cp -rf ${srcdir}/dest/usr/share/doc ${pkgdir}/usr/share/
-  rm -rf ${pkgdir}/usr/share/doc/libxslt-python-${pkgver}
+  mkdir -p "${pkgdir}/usr/bin" "${pkgdir}/usr/share"
+  cp -f "${srcdir}/dest/usr/bin/"*-config "${pkgdir}/usr/bin/"
+  cp -rf "${srcdir}/dest/usr/include" "${pkgdir}/usr/"
+  cp -rf "${srcdir}/dest/usr/lib" "${pkgdir}/usr/"
+  cp -rf "${srcdir}/dest/usr/share/doc" "${pkgdir}/usr/share/"
 }

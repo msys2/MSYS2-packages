@@ -1,0 +1,112 @@
+From a76ad993a3116a1e905ab19462707638870a3093 Mon Sep 17 00:00:00 2001
+From: Johannes Schindelin <johannes.schindelin@gmx.de>
+Date: Mon, 30 Nov 2026 15:06:47 +0100
+Subject: [PATCH 1/4] find: retry -exec ... {} + with fewer arguments on E2BIG
+
+When execvp() fails with E2BIG in the child of -exec ... {} +, the
+parent only sees exit status 1, which it cannot tell apart from an
+ordinary command failure. The entire batch of file names is then
+silently never processed, instead of being split up and retried by
+bc_do_exec(). Report the error through a close-on-exec pipe, as xargs
+already does, which also settles the corresponding TODO comment. If
+not even a single argument fits, the existing fatal error is issued.
+The per-file -exec ... ; is unaffected.
+
+* find/exec.c: Include "safe-read.h" and "unistd--.h".
+(launch): In batch mode, pass the errno of a failed execvp() back to
+the parent through a close-on-exec pipe, and return 0 on E2BIG so
+that bc_do_exec retries with fewer arguments.
+
+Assisted-by: Claude Opus 5.5
+Signed-off-by: Johannes Schindelin <johannes.schindelin@gmx.de>
+---
+ find/exec.c | 36 ++++++++++++++++++++++++++++++++++--
+ 1 file changed, 34 insertions(+), 2 deletions(-)
+
+diff --git a/find/exec.c b/find/exec.c
+index 4ac5b121..283a2ba3 100644
+--- a/find/exec.c
++++ b/find/exec.c
+@@ -30,7 +30,9 @@
+ #include "cloexec.h"
+ #include "dirname.h"
+ #include "fcntl--.h"
++#include "safe-read.h"
+ #include "save-cwd.h"
++#include "unistd--.h"
+ #include "xalloc.h"
+ 
+ /* findutils headers */
+@@ -288,6 +290,9 @@ launch (struct buildcmd_control *ctl, void *usercontext, int argc, char **argv)
+   pid_t child_pid;
+   static int first_time = 1;
+   struct exec_val *execp = usercontext;
++  int fd[2];
++  int child_errno;
++  ptrdiff_t nread;
+ 
+   (void) ctl;                   /* silence compiler warning */
+   (void) argc;                  /* silence compiler warning */
+@@ -316,6 +321,15 @@ launch (struct buildcmd_control *ctl, void *usercontext, int argc, char **argv)
+       signal (SIGCHLD, SIG_DFL);
+     }
+ 
++  /* The child reports an E2BIG exec failure of -exec ... {} + through
++     this pipe, so that bc_do_exec can retry with fewer arguments instead
++     of losing the whole batch.  Both ends are close-on-exec, so a
++     successful exec closes the pipe without writing to it.  */
++  if (pipe (fd))
++    error (EXIT_FAILURE, errno, _("could not create pipe before fork"));
++  set_cloexec_flag (fd[0], true);
++  set_cloexec_flag (fd[1], true);
++
+   child_pid = fork ();
+   if (child_pid == -1)
+     {
+@@ -330,6 +344,7 @@ launch (struct buildcmd_control *ctl, void *usercontext, int argc, char **argv)
+   if (child_pid == 0)
+     {
+       /* We are the child. */
++      close (fd[0]);
+       assert (NULL != execp->wd_for_exec);
+       if (!prep_child_for_exec (execp->close_stdin, execp->wd_for_exec))
+         {
+@@ -347,12 +362,26 @@ launch (struct buildcmd_control *ctl, void *usercontext, int argc, char **argv)
+         errno = E2BIG;
+       else
+         execvp (argv[0], argv);
+-      /* TODO: use a pipe to pass back the errno value, like xargs does */
+-      error (0, errno, "%s",
++      child_errno = errno;
++      /* The parent retries with fewer arguments, so only complain
++         if it cannot be told.  */
++      if (E2BIG == child_errno && execp->multiple
++          && write (fd[1], &child_errno, sizeof child_errno)
++             == (ssize_t) sizeof child_errno)
++        _exit (1);
++      error (0, child_errno, "%s",
+              safely_quote_err_filename (0, argv[0]));
+       _exit (1);
+     }
+ 
++  close (fd[1]);
++  nread = safe_read (fd[0], &child_errno, sizeof child_errno);
++  if (nread < 0)
++    error (EXIT_FAILURE, errno,
++           _("error waiting for the command we executed for %s"),
++           safely_quote_err_filename (0, argv[0]));
++  close (fd[0]);
++
+   while (waitpid (child_pid, &(execp->last_child_status), 0) == (pid_t) -1)
+     {
+       if (errno != EINTR)
+@@ -364,6 +393,9 @@ launch (struct buildcmd_control *ctl, void *usercontext, int argc, char **argv)
+         }
+     }
+ 
++  if (nread == (ptrdiff_t) sizeof child_errno)
++    return 0;                   /* E2BIG; caller should pass fewer args */
++
+   if (WIFSIGNALED (execp->last_child_status))
+     {
+       error (0, 0, _("%s terminated by signal %d"),

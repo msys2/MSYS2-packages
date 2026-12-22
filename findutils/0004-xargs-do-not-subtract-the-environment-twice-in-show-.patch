@@ -1,0 +1,35 @@
+From ceadc477e2b81d3ce0eb2abb21f802ddd9d922b1 Mon Sep 17 00:00:00 2001
+From: Johannes Schindelin <johannes.schindelin@gmx.de>
+Date: Mon, 30 Nov 2026 15:31:03 +0100
+Subject: [PATCH 4/4] xargs: do not subtract the environment twice in
+ --show-limits
+
+The "Maximum length of command we could actually use" line of
+--show-limits subtracted the size of the environment from
+posix_arg_size_max, but bc_init_controlinfo() had already done that.
+The unsigned subtraction can then wrap around and print nonsense such
+as 18446744073709548738. Print posix_arg_size_max itself, which is the
+value -s is clamped to. Only the diagnostic output is affected.
+
+* xargs/xargs.c (main): In the --show-limits output, do not subtract
+the size of the environment from posix_arg_size_max a second time.
+
+Assisted-by: Claude Opus 5.5
+Signed-off-by: Johannes Schindelin <johannes.schindelin@gmx.de>
+---
+ xargs/xargs.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/xargs/xargs.c b/xargs/xargs.c
+index da20a587..048c90c9 100644
+--- a/xargs/xargs.c
++++ b/xargs/xargs.c
+@@ -792,7 +792,7 @@ main (int argc, char **argv)
+               (uintmax_t)bc_ctl.posix_arg_size_min);
+       fprintf (stderr,
+               _("Maximum length of command we could actually use: %" PRIuMAX "\n"),
+-              (uintmax_t)(bc_ctl.posix_arg_size_max - bc_size_of_environment ()));
++              (uintmax_t)bc_ctl.posix_arg_size_max);
+       fprintf (stderr,
+               _("Size of command buffer we are actually using: %" PRIuMAX "\n"),
+               (uintmax_t)bc_ctl.arg_max);

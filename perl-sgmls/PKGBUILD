@@ -3,42 +3,46 @@
 _perlname='SGMLSpm'
 _realname=sgmls
 pkgname="perl-${_realname}"
-pkgver=1.03ii
-pkgrel=3
+pkgver=1.1
+pkgrel=1
 pkgdesc="A Post-Processor for SGMLS and NSGMLS"
 arch=('any')
 url="https://metacpan.org/dist/SGMLSpm"
 msys2_references=(
-  'purl: pkg:cpan/DMEGG/SGMLSpm'
+  'archlinux: perl-sgmls'
+  'purl: pkg:cpan/RAAB/SGMLSpm'
 )
-license=('spdx:GPL-2.0-only')
+license=('spdx:GPL-2.0-or-later')
 groups=('perl-modules')
 depends=('perl')
-options=('!emptydirs' 'docs')
-source=("https://cpan.metacpan.org/authors/id/D/DM/DMEGG/${_perlname}-${pkgver}.tar.gz")
-sha256sums=('f06895c0206dada9f9e7f07ecaeb6a3651fd648f4820f49c1f76bfeaec2f2913')
+makedepends=('make')
+options=('!emptydirs')
+source=("https://cpan.metacpan.org/authors/id/R/RA/RAAB/${_perlname}-${pkgver}.tar.gz")
+sha256sums=('550c9245291c8df2242f7e88f7921a0f636c7eec92c644418e7d89cfea70b2bd')
 
 prepare() {
-  cd "$srcdir/${_perlname}"
-  patch Makefile <<EOF
-84a85
-> 	find \${HTMLDIR} -type l -exec rm -f {} \;
-EOF
+  cd "${srcdir}/${_perlname}-${pkgver}"
+  find . -type f -exec chmod 0644 {} \;
+}
+
+build() {
+  cd "${srcdir}/${_perlname}-${pkgver}"
+  PERL_MM_USE_DEFAULT=1 PERL_USE_UNSAFE_INC=1 \
+    perl Makefile.PL INSTALLDIRS=vendor
+  make
+}
+
+check() {
+  cd "${srcdir}/${_perlname}-${pkgver}"
+  PERL_USE_UNSAFE_INC=1 make test
 }
 
 package() {
-  cd "$srcdir/${_perlname}"
+  cd "${srcdir}/${_perlname}-${pkgver}"
+  make install DESTDIR="${pkgdir}"
 
-  mkdir -p \
-    "$pkgdir/usr/bin" \
-    "$pkgdir/usr/lib/perl5/vendor_perl/SGMLS" \
-    "$pkgdir/usr/share/doc/${pkgname}"
+  ln -sv vendor_perl/sgmlspl.pl "${pkgdir}/usr/bin/sgmlspl"
 
-  make install install_html \
-    BINDIR="$pkgdir/usr/bin" \
-    PERL5DIR="$pkgdir/usr/lib/perl5/vendor_perl" \
-    HTMLDIR="$pkgdir/usr/share/doc/${pkgname}"
-
-  find "$pkgdir" -name '.packlist' -delete
-  find "$pkgdir" -name '*.pod' -delete
+  find "${pkgdir}" -name '.packlist' -delete
+  find "${pkgdir}" -name 'perllocal.pod' -delete
 }

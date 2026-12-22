@@ -2,7 +2,7 @@
 
 pkgname=openssh
 pkgver=10.6p2
-pkgrel=2
+pkgrel=4
 pkgdesc='Free version of the SSH connectivity tools'
 url='https://www.openssh.com/portable.html'
 msys2_changelog_url="https://www.openssh.com/releasenotes.html"
@@ -18,11 +18,11 @@ license=('spdx:LicenseRef-OpenSSH')
 arch=('i686' 'x86_64')
 groups=('net-utils')
 depends=(
-  'heimdal'
+  'heimdal-libs'
   'libedit'
   'libfido2'
   'libxcrypt'
-  'openssl'
+  'libopenssl'
 )
 makedepends=(
   'autotools'
@@ -34,6 +34,7 @@ makedepends=(
   'libxcrypt-devel'
   'openssl-devel'
 )
+checkdepends=('openssl')
 source=(
   "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/${pkgname}-${pkgver}.tar.gz"{,.asc}
   openssh-7.3p1-msys2.patch
@@ -52,17 +53,17 @@ validpgpkeys=(
 backup=('etc/ssh/ssh_config' 'etc/ssh/sshd_config')
 
 prepare() {
-  cd "${srcdir}/${pkgname}-${pkgver}"
+  cd "${pkgname}-${pkgver}"
 
-  patch -Np1 -i ${srcdir}/openssh-7.3p1-msys2.patch
-  patch -Np1 -i ${srcdir}/openssh-7.3p1-msys2-setkey.patch
-  patch -Np1 -i ${srcdir}/openssh-7.3p1-msys2-drive-name-in-path.patch
+  patch -Np1 -i "${srcdir}/openssh-7.3p1-msys2.patch"
+  patch -Np1 -i "${srcdir}/openssh-7.3p1-msys2-setkey.patch"
+  patch -Np1 -i "${srcdir}/openssh-7.3p1-msys2-drive-name-in-path.patch"
 
   autoreconf -fvi
 }
 
 build() {
-  cd "${srcdir}/${pkgname}-${pkgver}"
+  cd "${pkgname}-${pkgver}"
 
   # setproctitle is new in Cygwin 3.6, and we want openssh
   # to work with older Cygwin versions too.
@@ -74,7 +75,6 @@ build() {
   export MSYSTEM=CYGWIN
   TEST_SSH_UTF8=no \
   ./configure \
-    --build=${CHOST} \
     --prefix=/usr \
     --sbindir=/usr/bin \
     --libexecdir=/usr/lib/ssh \
@@ -90,7 +90,7 @@ build() {
 }
 
 check() {
-  cd "${srcdir}/${pkgname}-${pkgver}"
+  cd "${pkgname}-${pkgver}"
 
   export MSYSTEM=CYGWIN
   make tests ||
@@ -99,13 +99,12 @@ check() {
 }
 
 package() {
-  cd "${srcdir}/${pkgname}-${pkgver}"
+  cd "${pkgname}-${pkgver}"
 
   make DESTDIR="${pkgdir}" install
 
-  install -Dm644 LICENCE "${pkgdir}/usr/share/licenses/${pkgname}/LICENCE"
+  install -Dm644 LICENCE -t "${pkgdir}/usr/share/licenses/${pkgname}/"
 
-  install -Dm755 contrib/findssl.sh "${pkgdir}"/usr/bin/findssl.sh
-  install -Dm755 contrib/ssh-copy-id "${pkgdir}"/usr/bin/ssh-copy-id
-  install -Dm644 contrib/ssh-copy-id.1 "${pkgdir}"/usr/share/man/man1/ssh-copy-id.1
+  install -Dm755 contrib/{findssl.sh,ssh-copy-id} -t "${pkgdir}/usr/bin/"
+  install -Dm644 contrib/ssh-copy-id.1 -t "${pkgdir}/usr/share/man/man1/"
 }

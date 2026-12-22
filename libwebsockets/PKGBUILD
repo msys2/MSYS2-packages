@@ -1,8 +1,8 @@
 pkgname=libwebsockets
 pkgver=4.5.8
-pkgrel=2
+pkgrel=3
 pkgdesc="C library for websocket clients and servers"
-arch=(x86_64)
+arch=('x86_64')
 url='https://libwebsockets.org/'
 msys2_repository_url='https://libwebsockets.org/git/libwebsockets/'
 msys2_references=(
@@ -10,53 +10,55 @@ msys2_references=(
 )
 license=('spdx:MIT')
 depends=(
-  openssl
-  zlib
+  'openssl'
+  'zlib'
 )
 makedepends=(
-  cmake
-  gcc
-  openssl-devel
+  'cmake'
+  'gcc'
+  'openssl-devel'
 )
 source=(
-  https://github.com/warmcat/${pkgname}/archive/v${pkgver}/${pkgname}-${pkgver}.tar.gz
+  "https://github.com/warmcat/${pkgname}/archive/v${pkgver}/${pkgname}-${pkgver}.tar.gz"
   0001-Allow-for-cygwin-and-msys2-build.patch
 )
-noextract=(
-  $pkgname-$pkgver.tar.gz
-)
+noextract=("${pkgname}-${pkgver}.tar.gz")
 sha512sums=('77fcb15c325d514fee18193a6509755618ce4232115259377d67f93015490a11642f5974fddd2efebc89496e28a52f0a135b6635c662be1e2c641aaa68397b11'
             '70aff8532dde0179e8503a41136f8238a3af73ca30179bac72038ddd790a657e7e891d6803c02587aebfa56bfe07a3525a6588899d93c3b6910f6ad0e1643c31')
 
 prepare() {
   MSYS=winsymlinks:nativestrict \
-    tar -xzf $pkgname-$pkgver.tar.gz
+    tar -xzf "${pkgname}-${pkgver}.tar.gz"
 
-  cd $pkgname-$pkgver
-  patch -p1 -i $srcdir/0001-Allow-for-cygwin-and-msys2-build.patch
+  cd "${pkgname}-${pkgver}"
+  patch -p1 -i "${srcdir}/0001-Allow-for-cygwin-and-msys2-build.patch"
 }
 
 build() {
-  local cmake_options=(
+  local -a cmake_options=(
     -B build
-    -D CMAKE_BUILD_TYPE=None
-    -D CMAKE_INSTALL_PREFIX=/usr
-    -D CMAKE_INSTALL_SBINDIR=bin
-    -D CMAKE_INSTALL_SYSCONFDIR=/etc
-    -D LWS_WITHOUT_TESTAPPS=ON
-    -D LWS_WITHOUT_TEST_SERVER=ON
-    -D LWS_WITH_MINIMAL_EXAMPLES=OFF
-    -D LWS_WITH_EXTERNAL_POLL=ON
-    -S $pkgname-$pkgver
-    -W no-dev
+    -Wno-author
+    -DCMAKE_INSTALL_PREFIX=/usr
+    -DCMAKE_INSTALL_SBINDIR=bin
+    -DCMAKE_INSTALL_SYSCONFDIR=/etc
+    -DLWS_WITHOUT_TESTAPPS=ON
+    -DLWS_WITHOUT_TEST_SERVER=ON
+    -DLWS_WITH_MINIMAL_EXAMPLES=OFF
+    -DLWS_WITH_EXTERNAL_POLL=ON
+    -S "${pkgname}-${pkgver}"
   )
 
-  cmake "${cmake_options[@]}"
+  if check_option "debug" "n"; then
+    cmake_options+=("-DCMAKE_BUILD_TYPE=Release")
+  else
+    cmake_options+=("-DCMAKE_BUILD_TYPE=Debug")
+  fi
 
-  make -C build
+  cmake "${cmake_options[@]}"
+  cmake --build build
 }
 
 package() {
-  DESTDIR=$pkgdir make -C build install
-  install -vDm 644 $pkgname-$pkgver/LICENSE $pkgdir/usr/share/licenses/$pkgname/LICENSE
+  DESTDIR="${pkgdir}" cmake --install build
+  install -vDm 644 "${pkgname}-${pkgver}/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
 }

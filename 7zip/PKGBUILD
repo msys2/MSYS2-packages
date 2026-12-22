@@ -1,0 +1,67 @@
+pkgname=7zip
+pkgver=26.06
+pkgrel=1
+pkgdesc='File archiver with a high compression ratio'
+arch=('x86_64')
+url='https://www.7-zip.org'
+msys2_repository_url='https://github.com/ip7z/7zip'
+msys2_references=(
+  'archlinux: 7zip'
+  'cpe: cpe:/a:7-zip:7-zip'
+)
+license=('spdx:LGPL-2.1-or-later AND LicenseRef-unRAR AND BSD-3-Clause AND BSD-2-Clause')
+depends=('bash' 'gcc-libs')
+makedepends=('gcc' 'make')
+provides=('p7zip')
+conflicts=('p7zip')
+replaces=('p7zip')
+groups=('compression')
+source=("${msys2_repository_url}/releases/download/${pkgver}/7z${pkgver//./}-src.tar.xz"
+        '001-use-dll-on-cygwin.patch'
+        '002-fix-sfx-on-cygwin.patch')
+sha256sums=('a4e374c8f864f51df48c2cfd0e1413ec3b2ea030deae852d6a655402ebb61ac4'
+            'bec3f968b4702dec66e1730b0c33c18f76f7cf1e95e7b4a764306a57cc77d0f5'
+            'd1f11004a4036bafd6660dd6d71a81082d086fac004dc665aa6b8a243e89dba9')
+
+prepare() {
+  patch -Np1 -i "${srcdir}/001-use-dll-on-cygwin.patch"
+  patch -Np1 -i "${srcdir}/002-fix-sfx-on-cygwin.patch"
+}
+
+build() {
+  local component
+  local -a build_flags=(
+    IS_MINGW=
+    'CFLAGS_WARN_WALL=-Wall -Wextra'
+    LFLAGS_NOEXECSTACK=
+    LFLAGS_STRIP=
+    "CC=gcc ${CPPFLAGS} ${CFLAGS}"
+    "CXX=g++ ${CPPFLAGS} ${CXXFLAGS}"
+    "LD_arch=${LDFLAGS}"
+  )
+
+  make -C CPP/7zip/Bundles/Format7zF -f makefile.gcc "${build_flags[@]}" \
+    SHARED_EXT=.dll CC_SHARED= 'LDFLAGS=-shared ../../Archive/Archive2.def'
+  for component in Bundles/{Alone,Alone7z,SFXCon} UI/Console; do
+    make -C "CPP/7zip/${component}" -f makefile.gcc "${build_flags[@]}" SHARED_EXT=.exe
+  done
+}
+
+package() {
+  install -Dm755 -t "${pkgdir}/usr/lib/7zip" \
+    CPP/7zip/Bundles/Alone/_o/7za.exe \
+    CPP/7zip/Bundles/Alone7z/_o/7zr.exe \
+    CPP/7zip/Bundles/Format7zF/_o/7z.dll \
+    CPP/7zip/UI/Console/_o/7z.exe
+  install -Dm755 CPP/7zip/Bundles/SFXCon/_o/7zCon.exe \
+    "${pkgdir}/usr/lib/7zip/7zCon.sfx"
+
+  local prog
+  for prog in 7z 7za 7zr; do
+    printf '#!/bin/sh\nexec /usr/lib/7zip/%s.exe "$@"\n' "${prog}" |
+      install -Dm755 /dev/stdin "${pkgdir}/usr/bin/${prog}"
+  done
+
+  install -Dm644 -t "${pkgdir}/usr/share/doc/${pkgname}" DOC/*.txt
+  install -Dm644 -t "${pkgdir}/usr/share/licenses/${pkgname}" DOC/{copying,License,unRarLicense}.txt
+}

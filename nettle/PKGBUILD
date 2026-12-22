@@ -2,7 +2,7 @@
 
 pkgname=('nettle' 'libnettle' 'libhogweed' 'libnettle-devel')
 pkgver=4.0
-pkgrel=1
+pkgrel=2
 pkgdesc="A low-level cryptographic library"
 arch=('i686' 'x86_64')
 url="https://www.lysator.liu.se/~nisse/nettle/"
@@ -12,29 +12,32 @@ msys2_references=(
 )
 license=('spdx:GPL-2.0-or-later OR LGPL-3.0-or-later')
 groups=('net-utils')
-depends=('gmp')
-makedepends=('gmp-devel' 'autotools' 'gcc')
+makedepends=(
+  'autotools'
+  'gcc'
+  'gmp-devel'
+  'texinfo'
+)
 source=(https://ftp.gnu.org/gnu/${pkgname}/${pkgname}-${pkgver}.tar.gz{,.sig}
         001-fix-dll-names.patch)
 validpgpkeys=('343C2FF0FBEE5EC2EDBEF399F3599FF828C67298') # Niels M├╢ller <nisse@lysator.liu.se>
 sha256sums=('3addbc00da01846b232fb3bc453538ea5468da43033f21bb345cb1e9073f5094'
             'SKIP'
-            'b55a5b742e77215a8290d9adfd12378ff4b55a4e51285ac3662ac8ead9e4bfd3')
+            '780524368f3677dcbc2ff7dc0ee989089288a001edd5e02182916ade1c962676')
 
 prepare() {
-  cd "${srcdir}/${pkgname}-${pkgver}"
+  cd "${pkgname}-${pkgver}"
 
   patch -p1 -i ${srcdir}/001-fix-dll-names.patch
   autoreconf -fi
 }
 
 build() {
-  cd "${srcdir}/${pkgname}-${pkgver}"
+  cd "${pkgname}-${pkgver}"
 
   ./configure \
     --prefix=/usr \
     --libdir=/usr/lib \
-    --build=${CHOST} \
     --enable-shared \
     --enable-static \
     --disable-assembler
@@ -44,12 +47,16 @@ build() {
 }
 
 check() {
-  cd "${srcdir}/${pkgname}-${pkgver}"
+  cd "${pkgname}-${pkgver}"
   make -k check
 }
 
 package_nettle() {
-  depends=('libnettle')
+  depends=(
+    'gmp'
+    "libhogweed=${pkgver}"
+    "libnettle=${pkgver}"
+  )
 
   mkdir -p ${pkgdir}/usr/bin
   cp -rf ${srcdir}/dest/usr/bin/*.exe ${pkgdir}/usr/bin/
@@ -57,16 +64,15 @@ package_nettle() {
 }
 
 package_libnettle() {
-  groups=('libraries')
-  depends=('libhogweed')
-
   mkdir -p ${pkgdir}/usr/bin
   cp -rf ${srcdir}/dest/usr/bin/*nettle*.dll ${pkgdir}/usr/bin/
 }
 
 package_libhogweed() {
-  groups=('libraries')
-  depends=('gmp')
+  depends=(
+    'gmp'
+    "libnettle=${pkgver}"
+  )
 
   mkdir -p ${pkgdir}/usr/bin/
   cp -rf ${srcdir}/dest/usr/bin/*hogweed*.dll ${pkgdir}/usr/bin/
@@ -74,9 +80,11 @@ package_libhogweed() {
 
 package_libnettle-devel() {
   pkgdesc="Libnettle headers and libraries"
-  groups=('development')
-  options=('staticlibs')
-  depends=("libnettle=${pkgver}" "libhogweed=${pkgver}" 'gmp-devel')
+  depends=(
+    'gmp-devel'
+    "libhogweed=${pkgver}"
+    "libnettle=${pkgver}"
+  )
 
   mkdir -p ${pkgdir}/usr
   cp -rf ${srcdir}/dest/usr/include ${pkgdir}/usr/

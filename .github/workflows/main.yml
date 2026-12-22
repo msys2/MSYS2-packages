@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         include: [
-          { msystem: MSYS, runner: windows-2022 },
+          { msystem: MSYS, runner: windows-2025 },
         ]
     name: ${{ matrix.msystem }}
     runs-on: ${{ matrix.runner }}
@@ -29,17 +29,6 @@ jobs:
           $BUILD_DRIVE = Split-Path $env:GITHUB_WORKSPACE -Qualifier
           echo "drive=$BUILD_DRIVE" >> $env:GITHUB_OUTPUT
 
-      - name: Configure Pagefile
-        if: ${{ matrix.msystem != 'CLANGARM64' }}
-        # https://github.com/al-cheb/configure-pagefile-action/issues/16
-        continue-on-error: true
-        uses: al-cheb/configure-pagefile-action@9b6da52fb72a3c6147c1aad2df22d8d905681adc # v1.5
-        with:
-          minimum-size: 4GB
-          maximum-size: 16GB
-          # Needs to be C:, see https://github.com/al-cheb/configure-pagefile-action/issues/18
-          disk-root: "C:"
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: temp
@@ -47,23 +36,14 @@ jobs:
           filter: blob:none
           persist-credentials: false
 
-      - uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2.33.0
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        env:
+          __SETUP_MSYS2_USE_STAGING: 'true'
         with:
           msystem: ${{ matrix.msystem }}
-          install: git python base-devel
+          install: git python base-devel ntldd
           update: true
-          location: '${{ steps.facts.outputs.drive }}\M'
-
-      - name: Add staging repo
-        shell: msys2 {0}
-        run: |
-          cp /etc/pacman.conf /etc/pacman.conf.bak
-          grep -qFx '[staging]' /etc/pacman.conf || sed -i '/^# \[staging\]/,/^$/ s|^# ||g' /etc/pacman.conf
-
-      - name: Update using staging
-        run: |
-          msys2 -c 'pacman --noconfirm -Suuy'
-          msys2 -c 'pacman --noconfirm -Suu'
+          location: '${{ steps.facts.outputs.drive }}\S'
 
       - name: Move Checkout
         run: |
@@ -104,8 +84,9 @@ jobs:
         with:
           name: ${{ matrix.msystem }}-packages
           path: artifacts
+
       - name: Grok packages
-        uses: msys2/package-grokker/grok-artifacts@a976a49de6f306122b7b603d1212782a900fa8fd # v0.1.0
+        uses: msys2/package-grokker/grok-artifacts@adf59543bd5a3d0db0ab4962d052276cda71a243 # v0.4.0
         if: steps.artifacts.outcome == 'success'
         with:
           repo: ${{ matrix.repo }}

@@ -1,0 +1,226 @@
+--- rebase-4.6.6/imagehelper/objectfile.cc.orig	2026-11-14 19:01:45.011687500 +0800
++++ rebase-4.6.6/imagehelper/objectfile.cc	2026-11-14 19:01:47.105415300 +0800
+@@ -42,12 +42,6 @@
+     return L"";
+ #if !defined (__CYGWIN__)
+   MultiByteToWideChar (CP_OEMCP, 0, s, -1, w32_pbuf, 32768);
+-#elif defined(__MSYS__)
+-  {
+-    char buf[MAX_PATH];
+-    cygwin_conv_to_win32_path(s, buf);
+-    MultiByteToWideChar (CP_OEMCP, 0, buf, -1, w32_pbuf, 32768);
+-  }
+ #else
+   cygwin_conv_path (CCP_POSIX_TO_WIN_W, s, w32_pbuf, 32768 * sizeof (WCHAR));
+ #endif
+@@ -539,9 +533,11 @@
+   ObjectFile test("/bin/cygz.dll");
+   std::cout << test.getFileName() << std::endl;
+ 
+-
++#if defined (__MSYS__)
++  LinkedObjectFile test("/usr/bin/msys-z.dll");
++#else
+   LinkedObjectFile test("/bin/cygz.dll");
+-
++#endif
+   /* FIXME: update necessary
+     char *symbol = "gzgets"; 
+     std::cerr << std::setw(20) << std::setfill(' ') << symbol << " 0x" \
+--- rebase-4.6.6/imagehelper/sections.h.orig	2026-11-14 19:01:45.021277700 +0800
++++ rebase-4.6.6/imagehelper/sections.h	2026-11-14 19:01:47.109928700 +0800
+@@ -23,8 +23,8 @@
+ 
+ #include <windows.h>
+ 
+-#if !defined(__CYGWIN__) || defined(__MSYS__)
+-/* MinGW|MSYS: mingw only defines uintptr_t for        */
++#if !defined(__CYGWIN__)
++/* MinGW: mingw only defines uintptr_t for        */
+ /* MSVC 2005 or better, and MSYS doesn't have stdint.h */
+ # ifndef _UINTPTR_T_DEFINED
+ #  define _UINTPTR_T_DEFINED
+--- rebase-4.6.6/peflags.c.orig	2026-11-14 19:01:45.023829700 +0800
++++ rebase-4.6.6/peflags.c	2026-11-14 19:01:47.111953700 +0800
+@@ -33,24 +33,13 @@
+ #if defined (__CYGWIN__) || defined (__MSYS__)
+ #include <sys/mman.h>
+ #endif
+-#if defined(__MSYS__)
+-/* MSYS has no inttypes.h */
+-# define PRIu64 "llu"
+-# define PRIx64 "llx"
+-#else
+-# include <inttypes.h>
+-#endif
++#include <inttypes.h>
+ 
+ #include <windows.h>
+ 
+ #include "pechecksum.h"
+ #include "imagehelper/pechecksum_update.h"
+ 
+-#if defined(__MSYS__)
+-/* MSYS has no strtoull */
+-unsigned long long strtoull(const char *, char **, int);
+-#endif
+-
+ /* Fix broken definitions in older w32api. */
+ #ifndef IMAGE_DLLCHARACTERISTICS_DYNAMIC_BASE
+ #define IMAGE_DLLCHARACTERISTICS_DYNAMIC_BASE IMAGE_DLL_CHARACTERISTICS_DYNAMIC_BASE
+--- rebase-4.6.6/peflagsall.in.orig	2026-11-14 19:01:45.023829700 +0800
++++ rebase-4.6.6/peflagsall.in	2026-11-14 19:01:47.121952200 +0800
+@@ -268,7 +268,7 @@
+     do
+       find $f -type f |
+         grep -E "\.($Suffixes)\$" |
+-        sed -e '/msys-1\.0.*\.dll$/d' -e '/cygwin1\.dll$/d' \
++        sed -e '/msys-2\.0.*\.dll$/d' -e '/cygwin1\.dll$/d' \
+             -e '/cyglsa.*\.dll$/d' -e '/d?ash\.exe$/d' \
+             -e '/peflags\.exe$/d' >>"$TmpFile"
+     done
+--- rebase-4.6.6/rebase.c.orig	2026-11-14 19:01:45.027586800 +0800
++++ rebase-4.6.6/rebase.c	2026-11-14 19:01:47.129401800 +0800
+@@ -62,11 +62,6 @@
+ int file_list_fclose (FILE *file);
+ void version ();
+ 
+-#if defined(__MSYS__)
+-/* MSYS has no strtoull */
+-unsigned long long strtoull(const char *, char **, int);
+-#endif
+-
+ #ifdef __x86_64__
+ WORD machine = IMAGE_FILE_MACHINE_AMD64;
+ #else
+@@ -118,7 +113,7 @@
+ ULONG cygwin_dll_image_size = 0;
+ #endif
+ #if defined(__MSYS__)
+-# define CYGWIN_DLL "/usr/bin/msys-1.0.dll"
++# define CYGWIN_DLL "/usr/bin/msys-2.0.dll"
+ #elif defined (__CYGWIN__)
+ # define CYGWIN_DLL "/usr/bin/cygwin1.dll"
+ #endif
+@@ -186,8 +181,25 @@
+ #if defined(__MSYS__)
+   if (machine == IMAGE_FILE_MACHINE_I386)
+     {
+-      GetImageInfos64 ("/bin/msys-1.0.dll", NULL,
+-	               &cygwin_dll_image_base, &cygwin_dll_image_size);
++      /* Fetch the MSYS DLLs data to make sure that DLLs aren't rebased
++	 into the memory area taken by the MSYS DLL. */
++      GetImageInfos64 ("/usr/bin/msys-2.0.dll", NULL,
++		       &cygwin_dll_image_base, &cygwin_dll_image_size);
++      /* Take the up to four shared memory areas preceeding the DLL into
++      	 account. */
++      cygwin_dll_image_base -= 4 * ALLOCATION_SLOT;
++      /* Add a slack of 8 * 64K at the end of the MSYS DLL.  This leave a
++	 bit of room to install newer, bigger MSYS DLLs, as well as room to
++	 install non-optimized DLLs for debugging purposes.  Otherwise the
++	 slightest change might break fork again :-P */
++      cygwin_dll_image_size += 4 * ALLOCATION_SLOT + 8 * ALLOCATION_SLOT;
++    }
++  else
++    {
++      /* On x86_64 Cygwin, we want to keep free the whole 2 Gigs area in which
++	 the Cygwin DLL resides, no matter what. */
++      cygwin_dll_image_base = 0x180000000L;
++      cygwin_dll_image_size = 0x080000000L;
+     }
+ #elif defined(__CYGWIN__)
+   if (machine == IMAGE_FILE_MACHINE_I386)
+@@ -1033,16 +1045,7 @@
+   /* This back and forth from POSIX to Win32 is a way to get a full path
+      more thoroughly.  For instance, the difference between /bin and
+      /usr/bin will be eliminated. */
+-#if defined (__MSYS__)
+-  {
+-    char w32_path[MAX_PATH];
+-    char full_path[MAX_PATH];
+-    cygwin_conv_to_full_win32_path (pathname, w32_path);
+-    cygwin_conv_to_full_posix_path (w32_path, full_path);
+-    img_info_list[img_info_size].name = strdup (full_path);
+-    img_info_list[img_info_size].name_size = strlen (full_path) + 1;
+-  }
+-#elif defined (__CYGWIN__)
++#if defined (__CYGWIN__)
+   {
+     PWSTR w32_path = cygwin_create_path (CCP_POSIX_TO_WIN_W, pathname);
+     if (!w32_path)
+--- rebase-4.6.6/rebaseall.in.orig	2026-11-14 19:01:45.027586800 +0800
++++ rebase-4.6.6/rebaseall.in	2026-11-14 19:06:45.781197300 +0800
+@@ -209,10 +209,23 @@
+ do
+   find $f -type f |
+     grep -E "\.($Suffixes)\$" |
+-    sed -e '/\/msys-1\.0.*\.dll$/d' -e '/\/cygwin1\.dll$/d' \
++    sed -e '/\/msys-2\.0.*\.dll$/d' -e '/\/cygwin1\.dll$/d' \
+ 	-e '/\/cyglsa.*\.dll$/d' -e '/\/d\?ash\.exe$/d' \
+ 	-e '/\/rebase\.exe$/d' >>"$TmpFile"
+ done
++# some interpreters include a method for installing addons outside of the
++# package manager, such as CPAN and RubyGems.
++for d in /usr/lib/perl5/site_perl /usr/lib/py*/site-packages \
++	 /usr/lib/py*/lib-dynload /usr/lib/rub*/gems
++do
++  if [ -d $d ]
++  then
++    find $d -type f | grep -E "\.($Suffixes)\$" >>"${TmpFile}"
++  fi
++done
++# Unconditionally add the -n flag so rebased DLLs get the
++# dynamicbase flag removed.
++NoDyn='-n'
+ 
+ # Append user supplied file list, if any
+ if [ -n "${FileList}" ]
+--- rebase-4.6.6/rebase-db.c.orig	2026-11-14 19:01:45.025579200 +0800
++++ rebase-4.6.6/rebase-db.c	2026-11-14 19:01:47.132144400 +0800
+@@ -18,12 +18,7 @@
+  */
+ #include "rebase-db.h"
+ 
+-#if defined(__MSYS__)
+-/* MSYS has no inttypes.h */
+-# define PRIx64 "llx"
+-#else
+-# include <inttypes.h>
+-#endif
++#include <inttypes.h>
+ 
+ const char IMG_INFO_MAGIC[4] = "rBiI";
+ const ULONG IMG_INFO_VERSION = 1;
+--- rebase-4.6.6/rebase-db.h.orig	2026-11-14 19:01:45.025579200 +0800
++++ rebase-4.6.6/rebase-db.h	2026-11-14 19:01:47.132144400 +0800
+@@ -21,13 +21,7 @@
+ 
+ #include <windows.h>
+ #include <stdio.h>
+-#if defined(__MSYS__)
+-/* MSYS has no inttypes.h */
+-# define PRIu64 "llu"
+-# define PRIx64 "llx"
+-#else
+-# include <inttypes.h>
+-#endif
++#include <inttypes.h>
+ 
+ #define roundup(x,y)	((((x) + ((y) - 1)) / (y)) * (y))
+ #define roundup2(x,y)	(((x) + (y) - 1) & ~((y) - 1))
+--- rebase-4.6.6/rebase-dump.c.orig	2026-11-14 19:01:45.027586800 +0800
++++ rebase-4.6.6/rebase-dump.c	2026-11-14 19:01:47.132144400 +0800
+@@ -32,12 +32,7 @@
+ #include <locale.h>
+ #include <getopt.h>
+ #include <string.h>
+-#if defined(__MSYS__)
+-/* MSYS has no inttypes.h */
+-# define PRIx64 "llx"
+-#else
+-# include <inttypes.h>
+-#endif
++#include <inttypes.h>
+ #include <errno.h>
+ #include <windows.h>
+ #include "rebase-db.h"
