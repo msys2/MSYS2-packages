@@ -1,10 +1,16 @@
 # Maintainer: Alexey Pavlov <alexpux@gmail.com>
 
+pkgbase=texinfo
 pkgname=('texinfo' 'info' 'texinfo-tex')
+# The aarch64 cross build only builds info: texinfo's Perl XS modules would
+# have to be built against the target perl.
+if [[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]]; then
+  pkgname=('info')
+fi
 pkgver=7.2
-pkgrel=5
+pkgrel=6
 pkgdesc="Utilities to work with and produce manuals, ASCII text, and on-line documentation from a single source file"
-arch=('i686' 'x86_64')
+arch=('i686' 'x86_64' 'aarch64')
 url="https://www.gnu.org/software/texinfo/"
 msys2_repository_url="https://cgit.git.savannah.gnu.org/cgit/texinfo.git"
 msys2_references=(
@@ -13,7 +19,8 @@ msys2_references=(
 )
 license=('spdx:GPL-3.0-or-later')
 makedepends=('ncurses-devel' 'gettext-devel' 'findutils' 'gzip' 'perl-devel' 'autotools' 'gcc' 'help2man')
-source=(https://ftp.gnu.org/pub/gnu/${pkgname}/${pkgname}-${pkgver}.tar.xz{,.sig}
+[[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]] && makedepends+=('texinfo')  # host makeinfo for info-stnd.info
+source=(https://ftp.gnu.org/pub/gnu/${pkgbase}/${pkgbase}-${pkgver}.tar.xz{,.sig}
         texinfo-install.hook
         texinfo-remove.hook
         0001-texinfo-6.7-msys2.patch
@@ -31,7 +38,7 @@ sha256sums=('0329d7788fbef113fa82cb80889ca197a344ce0df7646fe000974c5d714363a6'
 validpgpkeys=('EAF669B31E31E1DECBD11513DDBC579DAB37FBA9') # Gavin Smith
 
 prepare() {
-  cd ${srcdir}/${pkgname}-${pkgver}
+  cd ${srcdir}/${pkgbase}-${pkgver}
   patch -p1 -i ${srcdir}/0001-texinfo-6.7-msys2.patch
   patch -p1 -i ${srcdir}/0002-manifest.all.patch
   patch -p1 -i ${srcdir}/0004-no-w32-stuff.msys2.patch
@@ -44,9 +51,49 @@ prepare() {
 }
 
 build() {
-  cd ${srcdir}/${pkgname}-${pkgver}
+  cd ${srcdir}/${pkgbase}-${pkgver}
 
   export MSYSTEM=CYGWIN
+  if [[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]]; then
+    # Cross-build for aarch64-pc-cygwin, only what package_info takes: info,
+    # install-info, their man pages, info.5 and info-stnd.info.  Out of tree:
+    # configure also sets up a build-machine copy in tools/ (for makedoc), and
+    # in an in-tree build that copy would include the aarch64 gnulib headers
+    # generated in the source directory.
+    CPPFLAGS+=" -I/usr/aarch64-pc-cygwin/usr/include"
+    LDFLAGS+=" -L/usr/aarch64-pc-cygwin/usr/lib"
+    # The tools/ configure runs under env -i; give it the same gnulib
+    # stddef.h override as the main configure.
+    sed -i 's/^\( *tools_only=1\) \\$/\1 gl_cv_clean_version_stddef=yes \\/' configure
+    grep -q 'tools_only=1 gl_cv_clean_version_stddef=yes' configure
+    rm -rf build-aarch64 && mkdir build-aarch64 && cd build-aarch64
+    ../configure \
+      --build=${CHOST} \
+      --host=aarch64-pc-cygwin \
+      --prefix=/usr \
+      --without-libiconv-prefix \
+      --without-libintl-prefix \
+      --disable-perl-xs \
+      gl_cv_clean_version_stddef=yes
+    # Of the build-machine tools only makedoc is needed (info/funs.h).
+    make -C tools/gnulib/lib
+    make -C tools/info makedoc.exe
+    make -C gnulib/lib
+    local _d
+    for _d in info install-info; do
+      make -C ${_d}
+      make -C ${_d} DESTDIR=${srcdir}/dest install
+    done
+    # The man pages ship in the tarball; man/ would regenerate them all
+    # (makeinfo.1 included) by running the programs.
+    install -Dm644 -t ${srcdir}/dest/usr/share/man/man1 ../man/info.1 ../man/install-info.1
+    install -Dm644 -t ${srcdir}/dest/usr/share/man/man5 ../man/info.5
+    # info-stnd.info is not in the tarball; the build tree's makeinfo is not
+    # set up out of tree without the XS modules, so use the host's.
+    mkdir -p ${srcdir}/dest/usr/share/info
+    makeinfo --no-split -I ../doc -o ${srcdir}/dest/usr/share/info/info-stnd.info ../doc/info-stnd.texi
+    return
+  fi
   ./configure \
     --build=${CHOST} \
     --prefix=/usr \
@@ -60,7 +107,7 @@ build() {
 }
 
 check() {
-  cd ${srcdir}/${pkgname}-${pkgver}
+  cd ${srcdir}/${pkgbase}-${pkgver}
   make check
 }
 
