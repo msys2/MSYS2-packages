@@ -4,7 +4,7 @@
 pkgbase=msys2-runtime
 pkgname=('msys2-runtime' 'msys2-runtime-devel' 'msys2-runtime-debug')
 pkgver=3.6.12
-pkgrel=1
+pkgrel=2
 pkgdesc="Cygwin POSIX emulation engine"
 arch=('x86_64')
 url="https://www.cygwin.com/"
@@ -15,20 +15,24 @@ msys2_references=(
 )
 makedepends=(
   'autotools'
-  'cocom'
   'docbook-xsl'
   'gcc'
   'gettext-devel'
   'git'
-  'libzstd-devel'
   'libiconv-devel'
-  'mingw-w64-cross-crt'
-  'mingw-w64-cross-gcc'
-  'mingw-w64-cross-zlib'
+  'libzstd-devel'
+  'mingw-w64-cross-mingw32-gcc'
+  'mingw-w64-cross-mingw64-gcc'
   'perl'
   'xmlto'
   'zlib-devel'
 )
+# for cygcheck
+if [[ "${CARCH}" == 'i686' ]]; then
+  makedepends+=('mingw-w64-cross-mingw32-zlib')
+else
+  makedepends+=('mingw-w64-cross-mingw64-zlib')
+fi
 _patches=(
   0001-Cygwin-Adjust-CWD-magic-to-accommodate-for-the-lates.patch
   0002-Cygwin-Fix-segfault-when-XSAVE-area-sizes-are-unalig.patch
@@ -132,14 +136,6 @@ sha256sums=('1cd1ce016e93d918a1aefa1de76d13512bc2f85de656ba0c068a6983dc80aaa5'
             '8391702822c51232c5760a2303f938f455eb5af98e77b5b6b16501541c67880b')
 
 # Helper macros to help make tasks easier #
-apply_patch_with_msg() {
-  for _patch in "$@"
-  do
-    msg2 "Applying $_patch"
-    patch -Nbp1 -i "${srcdir}/${_patch}"
-  done
-}
-
 apply_git_am_with_msg() {
   for _patch in "$@"
   do
@@ -159,7 +155,7 @@ del_file_exists() {
 # =========================================== #
 
 prepare() {
-  cd "${srcdir}"/msys2-runtime
+  cd msys2-runtime
   if test true != "$(git config core.symlinks)"
   then
     git config core.symlinks true &&
@@ -168,42 +164,45 @@ prepare() {
   del_file_exists winsup/cygwin/msys2_path_conv.{cc,h}
 
   apply_git_am_with_msg ${_patches[@]}
+
+  # Avoid depending on shilka from cocom to regenerate
+  touch -c winsup/cygwin/devices.cc
 }
 
 build() {
-  mkdir -p "${srcdir}"/build-${CHOST} && cd "${srcdir}"/build-${CHOST}
+  mkdir -p "build-${CHOST}" && cd "build-${CHOST}"
 
   # Gives more verbose compile output when debugging.
   local -a extra_config
   if check_option "debug" "y"; then
     export CCWRAP_VERBOSE=1
-    OPTIM="-O0"
+    CFLAGS+=" -O0"
+    CXXFLAGS+=" -O0"
     extra_config+=(--enable-debugging)
-  else
-    OPTIM="-O2"
   fi
 
-  CFLAGS="$OPTIM -pipe -ggdb"
-  CXXFLAGS="$OPTIM -pipe -ggdb"
+  CFLAGS+=" -ggdb"
+  CXXFLAGS+=" -ggdb"
 
   # otherwise it asks git which appends "-dirty" because of our uncommited patches
   CFLAGS+=" -DCYGPORT_RELEASE_INFO=${pkgver}"
 
   (cd "${srcdir}/msys2-runtime/winsup" && ./autogen.sh)
 
-  "${srcdir}"/msys2-runtime/configure \
+  ../msys2-runtime/configure \
     --with-msys2-runtime-commit="$(cat "${srcdir}/msys2-runtime.commit")" \
     --prefix=/usr \
-    --build=${CHOST} \
     --sysconfdir=/etc \
     "${extra_config[@]}"
   LC_ALL=C make
-  LC_ALL=C make -j1 DESTDIR="${srcdir}"/dest install
+  # Note: -j1 here ensures files from winsup can override files from newlib
+  # Better fixed upstream later.
+  LC_ALL=C make -j1 DESTDIR="${srcdir}/dest" install
 
-  rm -vrf "${srcdir}"/dest/etc
+  rm -vrf "${srcdir}/dest/etc"
 
   # split debug info from msys-2.0.dll
-  cd "${srcdir}"/dest
+  cd "${srcdir}/dest"
   objcopy --add-gnu-debuglink=/dev/null --only-keep-debug usr/bin/msys-2.0.dll usr/bin/msys-2.0.dbg
   objcopy -g --add-gnu-debuglink=usr/bin/msys-2.0.dbg usr/bin/msys-2.0.dll usr/bin/msys-2.0.dll.new
   mv -vf usr/bin/msys-2.0.dll.new usr/bin/msys-2.0.dll
@@ -214,12 +213,13 @@ package_msys2-runtime() {
   conflicts=('msys2-runtime-3.6')
   replaces=('msys2-runtime-3.6')
 
-  mkdir -p "${pkgdir}"/usr
-  cp -vrf "${srcdir}"/dest/usr/bin "${pkgdir}"/usr/
-  cp -vrf "${srcdir}"/dest/usr/libexec "${pkgdir}"/usr/
+  mkdir -p "${pkgdir}/usr"
+  cp -vaf dest/usr/bin "${pkgdir}/usr/"
+  cp -vaf dest/usr/libexec "${pkgdir}/usr/"
+  cp -vaf dest/usr/share "${pkgdir}/usr/"
+
   rm -vf "${pkgdir}"/usr/bin/msys-2.0.dbg
   rm -vf "${pkgdir}"/usr/bin/cygserver-config
-  cp -vrf "${srcdir}"/dest/usr/share "${pkgdir}"/usr/
 }
 
 package_msys2-runtime-devel() {
@@ -228,17 +228,17 @@ package_msys2-runtime-devel() {
   conflicts=('msys2-runtime-3.6-devel')
   replaces=('msys2-runtime-3.6-devel')
 
-  mkdir -p "${pkgdir}"/usr
-  cp -vrLf "${srcdir}"/dest/usr/${CHOST}/include "${pkgdir}"/usr/
+  mkdir -p "${pkgdir}/usr"
+  cp -vaf dest/usr/${CHOST}/include "${pkgdir}/usr/"
+  cp -vaf dest/usr/${CHOST}/lib "${pkgdir}/usr/"
+
   rm -vf "${pkgdir}"/usr/include/iconv.h
   rm -vf "${pkgdir}"/usr/include/unctrl.h
   # provided by libtirpc
   rm -vrf "${pkgdir}"/usr/include/rpc/
 
-  cp -vrLf "${srcdir}"/dest/usr/${CHOST}/lib "${pkgdir}"/usr/
-
   # compatibility with Cygwin toolchains
-  cd "${pkgdir}"/usr/lib
+  cd "${pkgdir}/usr/lib"
   ln -vf libmsys-2.0.a libcygwin.a
 }
 
@@ -250,6 +250,6 @@ package_msys2-runtime-debug() {
   # strip breaks the split debug info.  msys2/msys2-pacman#52
   options=('!strip')
 
-  mkdir -p "${pkgdir}"/usr/bin
-  cp -vf "${srcdir}"/dest/usr/bin/msys-2.0.dbg "${pkgdir}"/usr/bin/
+  mkdir -p "${pkgdir}/usr/bin"
+  cp -vaf dest/usr/bin/msys-2.0.dbg "${pkgdir}/usr/bin/"
 }
