@@ -2,7 +2,9 @@
 
 pkgbase=libgit2
 pkgname=('libgit2' 'libgit2-devel')
-pkgver=1.9.8
+# IMPORTANT: when updating to a major release, enable a versioning hack
+#            for rust explained in package_libgit2()
+pkgver=2.0.0
 pkgrel=1
 pkgdesc="A linkable library for Git"
 arch=('i686' 'x86_64')
@@ -16,7 +18,7 @@ license=('spdx:LicenseRef-libgit2-GPL-2.0-with-linking-exception')
 makedepends=(
   'cmake'
   'gcc'
-  'libiconv-devel'
+  'libgit2<2.0' # temporary: provides /usr/bin/msys-git2-1.9.dll for rust bootstrap
   'libssh2-devel'
   'ninja'
   'openssl-devel'
@@ -25,12 +27,15 @@ makedepends=(
   'zlib-devel'
 )
 source=("https://github.com/libgit2/libgit2/archive/v${pkgver}/${pkgbase}-${pkgver}.tar.gz")
-sha256sums=('392a850a06ae1810364c0bbdf0c7c25c969a0b9191455a44c256b8c65d4fa4ff')
+sha256sums=('8abf4c52a1494031a50ba2e9627027dee21a0c8b146b83b4c913eec21d9782f5')
 validpgpkeys=('4EF4AC63455FC9F4545D9B7DEF8FE99528B52FFD')
 noextract=("${pkgbase}-${pkgver}.tar.gz")
 
 prepare() {
   tar -xzf "${pkgbase}-${pkgver}.tar.gz" 2> /dev/null || tar -xzf "${pkgbase}-${pkgver}.tar.gz"
+
+  # Upstream bug: builtin unicode backend doesn't use iconv
+  sed -i '/#include <iconv.h>/d' "${pkgbase}-${pkgver}/deps/ntlmclient/unicode_builtin.h"
 }
 
 build() {
@@ -39,7 +44,6 @@ build() {
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX=/usr \
     -DUSE_SSH=ON \
-    -DUSE_ICONV=ON \
     -DREGEX_BACKEND=pcre2 \
     -DBUILD_TESTS=OFF \
     -S "${pkgbase}-${pkgver}" \
@@ -51,7 +55,7 @@ build() {
 package_libgit2() {
   depends=(
     "libssh2"
-    "libiconv"
+    "libiconv" # temporary: needed by copied msys-git2-1.9.dll until pkgrel=2
     "libpcre2_8"
     "zlib"
     "openssl"
@@ -59,8 +63,12 @@ package_libgit2() {
 
   DESTDIR="${pkgdir}" cmake --install "build"
 
+  # IMPORTANT: temporary hack for bootstrapping rust (remove in pkgrel=2 after rust/cargo-c rebuild)
+  #            in example, add 'libgit2<2.0' to makedepends
+  cp /usr/bin/msys-git2-1.9.dll "${pkgdir}/usr/bin/"
+
   rm -rf "${srcdir}/devel"
-  mkdir -p "${srcdir}/devel/usr"
+  mkdir -p "${srcdir}/devel/usr/lib"
   mv "${pkgdir}/usr/include" "${srcdir}/devel/usr/"
   mv "${pkgdir}/usr/lib/pkgconfig" "${srcdir}/devel/usr/lib/"
   mv "${pkgdir}/usr/lib/cmake" "${srcdir}/devel/usr/lib/"
@@ -73,6 +81,7 @@ package_libgit2-devel() {
   pkgdesc="Development files for libgit2"
   depends=(
     "libgit2=${pkgver}"
+    'libssh2-devel'
     'pcre2-devel'
     'zlib-devel'
     'openssl-devel'
@@ -80,6 +89,4 @@ package_libgit2-devel() {
 
   mkdir -p "${pkgdir}"
   cp -r "${srcdir}/devel"/* "${pkgdir}"/
-  mkdir -p "${pkgdir}/usr/lib/pkgconfig"
-  mv "${pkgdir}/usr/lib/libgit2.pc" "${pkgdir}/usr/lib/pkgconfig/libgit2.pc"
 }
