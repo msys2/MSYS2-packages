@@ -3,8 +3,12 @@
 # Maintainer (ArchLinux): Allan McRae <allan@archlinux.org>
 
 pkgname=expect
+
+# NOTE: it's worth looking into https://github.com/tcltk-depot/expect
+#       at some point
+
 pkgver=5.45.4
-pkgrel=6
+pkgrel=7
 pkgdesc="A tool for automating interactive applications"
 arch=('i686' 'x86_64')
 url="https://www.nist.gov/el/msid/expect.cfm"
@@ -14,42 +18,57 @@ msys2_references=(
 license=('spdx:LicenseRef-Expect')
 depends=('tcl')
 makedepends=('autotools' 'gcc' 'tcl-devel')
-source=(https://downloads.sourceforge.net/project/expect/Expect/${pkgver}/expect${pkgver}.tar.gz
-        5.45-openpty.patch)
+source=(
+  "https://downloads.sourceforge.net/project/expect/Expect/${pkgver}/expect${pkgver}.tar.gz"
+  "expect-5.45.4-tcl9-1.patch::https://www.linuxfromscratch.org/patches/downloads/expect/expect-5.45.4-tcl9-1.patch"
+  '001-msys-ioctl-header.patch'
+)
 sha256sums=('49a7da83b0bdd9f46d04a04deec19c7767bb9a323e40c4781f89caf760b92c34'
-            '51767a9781b8844280265b290ac894fda176b7b92dad9b868f07b4e83b478207')
+            '33787d250dc5ae242146342dbd757a3f00573147eb5a541ff86b6f10153849d6'
+            '8267acc4d25965f8404a76dcd00eede8aacf8bbf876d94723221283d1fcc5e9a')
+
+apply_patch_with_msg() {
+  for _patch in "$@"; do
+    msg2 "Applying ${_patch}"
+    patch -Nbp1 -i "${srcdir}/${_patch}"
+  done
+}
 
 prepare() {
-  cd ${srcdir}/expect${pkgver}
-  patch -p2 -i ${srcdir}/5.45-openpty.patch
+  cd "${srcdir}/expect${pkgver}"
 
-  autoreconf -vfi
+  apply_patch_with_msg \
+    expect-5.45.4-tcl9-1.patch \
+    001-msys-ioctl-header.patch
 }
 
 build() {
-  cd ${srcdir}/expect${pkgver}
+  cd "${srcdir}/expect${pkgver}"
+
   export MSYSTEM=CYGWIN
   ./configure --build=${CHOST} --prefix=/usr --mandir=/usr/share/man 
+
   make SHLIB_LD='$(CC) -shared -Wl,--out-implib,$@.a'
 }
 
 check() {
+  cd "${srcdir}/expect${pkgver}"
 
-  cd ${srcdir}/expect${pkgver}
   make test
 }
 
 package() {
-  cd ${srcdir}/expect${pkgver}
-  make DESTDIR=${pkgdir} install
+  cd "${srcdir}/expect${pkgver}"
 
-  mv ${pkgdir}/usr/lib/expect${pkgver}/libexpect${pkgver}.dll ${pkgdir}/usr/bin/libexpect${pkgver}.dll
+  make DESTDIR="${pkgdir}" install
+
+  mv "${pkgdir}/usr/lib/expect${pkgver}/libexpect${pkgver}.dll" "${pkgdir}/usr/bin/libexpect${pkgver}.dll"
 
   # mkpasswd is provided by cygwin, so this would conflict
-  rm ${pkgdir}/usr/bin/mkpasswd
-  rm ${pkgdir}/usr/share/man/man1/mkpasswd.1
+  rm "${pkgdir}/usr/bin/mkpasswd"
+  rm "${pkgdir}/usr/share/man/man1/mkpasswd.1"
   
-  sed -i -e 's|\(\$dir\)|\1 .. .. bin|' ${pkgdir}/usr/lib/expect${pkgver}/pkgIndex.tcl
+  sed -i -e 's|\(\$dir\)|\1 .. .. bin|' "${pkgdir}/usr/lib/expect${pkgver}/pkgIndex.tcl"
 
-  install -D -m644 README ${pkgdir}/usr/share/licenses/${pkgname}/README
+  install -D -m644 README "${pkgdir}/usr/share/licenses/${pkgname}/README"
 }
