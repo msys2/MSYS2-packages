@@ -3,7 +3,7 @@
 pkgname=ca-certificates
 pkgver=20261204
 _nssver=3.135
-pkgrel=1
+pkgrel=2
 pkgdesc='Common CA certificates'
 arch=('any')
 url='https://www.mozilla.org/en-US/about/governance/policies/security-group/certs/'
@@ -13,19 +13,22 @@ makedepends=(
   'openssl'
   'python'
 )
-install='ca-certificates.install'
 source=(
   "https://archive.mozilla.org/pub/security/nss/releases/NSS_${_nssver//./_}_RTM/src/nss-${_nssver}.tar.gz"
   'certdata2pem.py'
   'update-ca-trust'
   'update-ca-trust.8'
   'blacklist.txt'
+  'update-ca-trust.hook'
+  'update-ca-trust-remove.hook'
 )
 sha256sums=('47d7eee0f01d71180545ab3f20b55bbfafca7420ae764b2e0ef3cf5fbf93f819'
             '854704f72d8f031946dc6f341a6fad301032be453072bd4a173feb25a860574c'
-            'f411cb774da977d3bf6647f53030cb0d584fea09591cec8b6fcc3065f7652c98'
+            '7d7e2d38752ceffb1e75c268151d2db15cb85f8ffa02553b7571ba777e78de02'
             'b052972dd118a3e25f785b6caa141599f0db6fc1d943e9ebcd6ca0e1f0421f60'
-            '2bb9af22162046667038e00cfc364aa89dfba9bc08907f73b0e812dba840ac31')
+            '2bb9af22162046667038e00cfc364aa89dfba9bc08907f73b0e812dba840ac31'
+            '22e0b83b8405f5df73ba8253ae8d15985263f6bf55919e895cd9fd6dd2541410'
+            '9d6c5cb9b4ac49a2d924aa247f4121a85092f12e513f70a32ef616fa333b155c')
 noextract=("nss-${_nssver}.tar.gz")
 
 build() {
@@ -57,15 +60,33 @@ package() {
   install -Dm755 update-ca-trust "${pkgdir}/usr/lib/p11-kit/p11-kit-extract-trust"
   install -Dm644 update-ca-trust.8 -t "${pkgdir}/usr/share/man/man8/"
   install -Dm644 ca-bundle.trust.crt -t "${pkgdir}/usr/share/pki/ca-trust-source/"
+  install -Dm644 update-ca-trust{,-remove}.hook -t "${pkgdir}/usr/share/libalpm/hooks/"
 
-  # touch all files overwritten by update-ca-trust for easy cleanup
-  mkdir -p "${pkgdir}"/etc/pki/ca-trust/source/{anchors,blacklist}
+  # Directories for user-added and user-removed certificates.
+  mkdir -p "${pkgdir}"/etc/pki/ca-trust/source/{anchors,blocklist}
+
+  # Directories for extracted bundles. The real files will be created by update-ca-trust through hooks.
+  # Real structure (all links are hardlinks):
+  # /etc/pki/ca-trust/extracted
+  # ├── java
+  # │   └── cacerts
+  # ├── openssl
+  # │   └── ca-bundle.trust.crt
+  # └── pem
+  #     ├── email-ca-bundle.pem
+  #     ├── objsign-ca-bundle.pem
+  #     └── tls-ca-bundle.pem
+  #
+  # /etc/ssl
+  # ├── cert.pem -> /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
+  # └── certs
+  #     ├── ca-bundle.crt -> /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
+  #     ├── ca-bundle.trust.crt -> /etc/pki/ca-trust/extracted/openssl/ca-bundle.trust.crt
+  #     └── ca-certificates.crt -> /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
+  #
+  # /usr/ssl: similar to /etc/ssl, except that it doesn't contain ca-certificates.crt
+  # When we've finished transition from /usr/ssl to /etc/ssl, we can remove /usr/ssl and its contents.
+  #
   mkdir -p "${pkgdir}"/etc/pki/ca-trust/extracted/{openssl,pem,java}
-  touch "${pkgdir}"/etc/pki/ca-trust/extracted/openssl/ca-bundle.trust.crt
-  touch "${pkgdir}"/etc/pki/ca-trust/extracted/pem/{tls,email,objsign}-ca-bundle.pem
-  touch "${pkgdir}"/etc/pki/ca-trust/extracted/java/cacerts
-
-  # for OpenSSL and static ca-certificates consumers
-  mkdir -p "${pkgdir}/usr/ssl/certs"
-  touch "${pkgdir}"/usr/ssl/{cert.pem,certs/ca-bundle.crt,certs/ca-bundle.trust.crt}
+  mkdir -p "${pkgdir}"/{etc,usr}/ssl/certs
 }
