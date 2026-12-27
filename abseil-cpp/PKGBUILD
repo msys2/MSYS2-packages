@@ -1,0 +1,69 @@
+# Contributor: Mehdi Chinoune <mehdi.chinoune@hotmail.com>
+
+pkgbase=abseil-cpp
+pkgname=('abseil-cpp')
+pkgver=20260817.0
+pkgrel=1
+pkgdesc="Abseil Common Libraries"
+arch=('x86_64')
+url='https://abseil.io/'
+msys2_repository_url="https://github.com/abseil/abseil-cpp"
+msys2_references=(
+  'archlinux: abseil-cpp'
+)
+license=('spdx:Apache-2.0')
+depends=('gcc-libs')
+makedepends=(
+  'cmake'
+  'gcc'
+  'ninja'
+)
+source=(
+  "https://github.com/abseil/abseil-cpp/releases/download/${pkgver}/abseil-cpp-${pkgver}.tar.gz"
+  "001-fix-build-on-cygwin.patch::https://github.com/abseil/abseil-cpp/pull/2012.patch"
+)
+sha256sums=('f7e05179df39c45434cad433f5783840bb3788ef322976f9138bc6b72b3a107d'
+            '5225c471787fd72ee5bb3e37675acfc511553727126ba1a5cd442d41651aa884')
+
+apply_patch_with_msg() {
+  for _patch in "$@"; do
+    msg2 "Applying $_patch"
+    patch -Np1 -i "${srcdir}/$_patch"
+  done
+}
+
+prepare() {
+  cd "${srcdir}/${pkgbase}-${pkgver}"
+
+  apply_patch_with_msg \
+    001-fix-build-on-cygwin.patch
+}
+
+build() {
+  local _cmake_options=(
+    -B "build-${CARCH}"
+    -S "${pkgbase}-${pkgver}"
+    -G Ninja
+    -DCMAKE_INSTALL_PREFIX=/usr
+    -DCMAKE_CXX_STANDARD=17
+    -DBUILD_SHARED_LIBS=OFF
+    -DABSL_PROPAGATE_CXX_STD=ON
+    -DABSL_BUILD_TESTING=OFF
+  )
+
+  if check_option "debug" "n"; then
+    _cmake_options+=("-DCMAKE_BUILD_TYPE=Release")
+  else
+    _cmake_options+=("-DCMAKE_BUILD_TYPE=Debug")
+  fi
+
+  cmake "${_cmake_options[@]}"
+  cmake --build "build-${CARCH}"
+}
+
+package_abseil-cpp() {
+  DESTDIR="${pkgdir}" cmake --install "build-${CARCH}"
+
+  install -Dm644 "${srcdir}"/${pkgbase}-${pkgver}/LICENSE \
+    "${pkgdir}"/usr/share/licenses/${pkgname}/LICENSE
+}
