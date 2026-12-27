@@ -1,10 +1,11 @@
 # Maintainer: James Ross-Gowan <rossymiles@gmail.com>
 
-pkgname=mosh
+pkgbase=mosh
+pkgname=('mosh')
 pkgver=1.4.0
-pkgrel=8
+pkgrel=9
 pkgdesc="Mobile shell, surviving disconnects with local echo and line editing"
-arch=('i686' 'x86_64')
+arch=('x86_64')
 url='https://mosh.org/'
 msys2_repository_url="https://github.com/mobile-shell/mosh"
 groups=('net-utils')
@@ -15,20 +16,28 @@ source=("https://github.com/mobile-shell/mosh/releases/download/mosh-${pkgver}/m
 sha256sums=('872e4b134e5df29c8933dff12350785054d2fd2839b5ae6b5587b14db1465ddd')
 options=(!emptydirs)
 
+prepare() {
+  cd "${pkgname}-${pkgver}"
+  # protobuf 23 requires C++17
+  sed -e 's|\[11\]|\[17\]|' -i configure.ac
+  ./autogen.sh
+}
+
 build() {
   cd "${srcdir}/${pkgname}-${pkgver}"
 
   CXXFLAGS+=" -D_GNU_SOURCE"
   export MSYSTEM=CYGWIN
   ./configure \
-    --host=${CHOST} \
-    --build=${CHOST} \
     --prefix=/usr \
     --enable-completion
+
   make
 }
 
 package() {
   cd "${srcdir}/${pkgname}-${pkgver}"
   make DESTDIR="${pkgdir}" install
+  install -Dm644 "${srcdir}"/${pkgname}-${pkgver}/COPYING \
+    "${pkgdir}"/usr/share/licenses/${pkgname}/LICENSE
 }
