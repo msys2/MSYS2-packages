@@ -1,0 +1,74 @@
+--- Python-3.15.3/Lib/ctypes/util.py.orig
++++ Python-3.15.3/Lib/ctypes/util.py
+@@ -171,6 +171,60 @@
+ 
+     from ctypes._aix import find_library
+ 
++elif sys.platform == "cygwin":
++    import struct
++
++    def _get_dll_name(archive):
++        if archive.read(8) != b'!<arch>\n':
++            return None
++
++        # Each ar member has a 60-byte header and is padded to an even size.
++        end = archive.seek(0, os.SEEK_END)
++        pos = 8
++        while pos < end:
++            archive.seek(pos)
++            header = archive.read(60)
++            if header[58:] != b'`\n':
++                return None
++            size = int(header[48:58])
++            start = archive.tell()
++            if size < 0 or start + size > end:
++                return None
++            pos = start + size + size % 2
++            if size < 20 or header.startswith((b'/ ', b'//')):
++                continue
++
++            # A COFF object header is followed by 40-byte section headers.
++            machine, count, optional = struct.unpack('<HH12xH2x', archive.read(20))
++            if machine not in (0x14c, 0x8664) or optional or 20 + 40 * count > size:
++                continue
++            sections = list(struct.iter_unpack('<8s8xII8xH6x', archive.read(40 * count)))
++
++            # LLVM/MS store the name alongside the .idata$2 descriptor.
++            # In GNU objects .idata$6 holds import hints and symbols;
++            # only the .idata$7 without relocations holds the DLL name.
++            descriptor = any(sec[0] == b'.idata$2' for sec in sections)
++            target = b'.idata$6' if descriptor else b'.idata$7'
++            for section, length, offset, relocs in sections:
++                if section == target and not relocs and offset and offset + length <= size:
++                    archive.seek(start + offset)
++                    name, nul, _ = archive.read(length).partition(b'\0')
++                    if name and nul:
++                        return os.fsdecode(name)
++        return None
++
++    def find_library(name):
++        for libdir in ['/usr/lib', '/usr/local/lib']:
++            for filename in [f'lib{name}.dll.a', f'lib{name}.a']:
++                try:
++                    with open(os.path.join(libdir, filename), 'rb') as archive:
++                        result = _get_dll_name(archive)
++                except (OSError, ValueError, struct.error):
++                    continue
++                if result:
++                    return result
++        return None
++
+ elif sys.platform == "android":
+     def find_library(name):
+         directory = "/system/lib"
+@@ -487,6 +541,10 @@
+             print(f"crypt\t:: {cdll.LoadLibrary(find_library('crypt'))}")
+             print(f"crypto\t:: {find_library('crypto')}")
+             print(f"crypto\t:: {cdll.LoadLibrary(find_library('crypto'))}")
++        elif sys.platform == "cygwin":
++            print(cdll.LoadLibrary("msys-bz2-1.dll"))
++            print(cdll.LoadLibrary("msys-crypt-2.dll"))
++            print(find_library("crypt"))
+         else:
+             print(cdll.LoadLibrary("libm.so"))
+             print(cdll.LoadLibrary("libcrypt.so"))
