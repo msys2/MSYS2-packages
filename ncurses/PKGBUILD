@@ -3,7 +3,7 @@
 pkgbase=ncurses
 pkgname=('ncurses' 'ncurses-devel')
 pkgver=6.6
-pkgrel=2
+pkgrel=3
 pkgdesc="System V Release 4.0 curses emulation library"
 arch=('i686' 'x86_64')
 url="https://www.gnu.org/software/ncurses/"
@@ -13,10 +13,15 @@ msys2_references=(
   "cpe: cpe:/a:ncurses_project:ncurses"
 )
 license=('spdx:MIT')
-makedepends=('autotools' 'gcc')
-source=(https://invisible-island.net/archives/ncurses/${pkgbase}-${pkgver}.tar.gz{,.asc}
-        "ncurses-6.3-pkgconfig.patch"
-        "ncurses-6.3-cflags-private.patch")
+makedepends=(
+  'gcc'
+  'pkgconf'
+)
+source=(
+  "https://invisible-island.net/archives/ncurses/${pkgbase}-${pkgver}.tar.gz"{,.asc}
+  'ncurses-6.3-pkgconfig.patch'
+  'ncurses-6.3-cflags-private.patch'
+)
 sha256sums=('355b4cbbed880b0381a04c46617b7656e362585d52e9cf84a67e2009b749ff11'
             'SKIP'
             'b8544a607dfbeffaba2b087f03b57ed1fa81286afca25df65f61b04b5f3b3738'
@@ -24,17 +29,18 @@ sha256sums=('355b4cbbed880b0381a04c46617b7656e362585d52e9cf84a67e2009b749ff11'
 validpgpkeys=('19882D92DDA4C400C22C0D56CC2AF4472167BE03')  # "Thomas E. Dickey (self-signed w/o SHA1) <dickey@invisible-island.net>"
 
 prepare() {
-  cd ${srcdir}/${pkgbase}-${pkgver}
+  cd "${pkgbase}-${pkgver}"
 
   # do not leak build-time LDFLAGS into the pkgconfig files:
   # https://bugs.archlinux.org/task/68523
-  patch -p1 -i ${srcdir}/ncurses-6.3-pkgconfig.patch
+  patch -p1 -i "${srcdir}/ncurses-6.3-pkgconfig.patch"
 
-  patch -p1 -i ${srcdir}/ncurses-6.3-cflags-private.patch
+  patch -p1 -i "${srcdir}/ncurses-6.3-cflags-private.patch"
 }
 
 build() {
-  cd ${srcdir}/${pkgbase}-${pkgver}
+  cd "${pkgbase}-${pkgver}"
+
   msg2 "Configuring ${pkgname} with ${CHOST}"
   local CHOST="${CHOST/-cygwin/-msys}"
   ./configure \
@@ -72,54 +78,53 @@ build() {
     --with-pkg-config-libdir=/usr/lib/pkgconfig
 
   make
-  make DESTDIR=${srcdir}/dest install
+}
+
+_pick() {
+  local p="$1" f d; shift
+  for f; do
+    d="${srcdir}/${p}/${f}"
+    mkdir -vp "$(dirname "${d}")"
+    mv -v "${f}" "${d}"
+    rmdir -vp --ignore-fail-on-non-empty "$(dirname "${f}")"
+  done
 }
 
 package_ncurses() {
   depends=('gcc-libs')
 
-  mkdir -p ${pkgdir}/usr
-  cp -rf $srcdir/dest/usr/bin ${pkgdir}/usr/
-  rm -f ${pkgdir}/usr/bin/*-config
-  cp -rf $srcdir/dest/usr/share ${pkgdir}/usr/
+  cd "${pkgbase}-${pkgver}"
+  make DESTDIR="${pkgdir}" install
 
-  mkdir -p ${pkgdir}/usr/lib
-  pushd ${pkgdir}/usr/lib
-  ln -s ../share/terminfo terminfo
-  popd
+  # Long deprecated, duplicate of /usr/share/terminfo, and VERY heavy (~3000 files)
+  rm -rf "${pkgdir}/usr/lib/terminfo/"
 
-  install -Dm644 "${srcdir}"/${pkgname}-${pkgver}/COPYING \
-    "${pkgdir}"/usr/share/licenses/${pkgname}/LICENSE
+  install -Dm644 COPYING -t "${pkgdir}/usr/share/licenses/${pkgname}/"
+
+  cd "${pkgdir}"
+  _pick ncurses-devel usr/bin/*-config
+  _pick ncurses-devel usr/include/
+  _pick ncurses-devel usr/lib/
+  _pick ncurses-devel usr/share/man/man{3,5,7}
 }
 
 package_ncurses-devel() {
   depends=("ncurses=${pkgver}")
   pkgdesc="NCURSES headers and libraries"
 
-  mkdir -p ${pkgdir}/usr/bin
-  cp -f $srcdir/dest/usr/bin/*-config ${pkgdir}/usr/bin/
-  cp -rf $srcdir/dest/usr/include ${pkgdir}/usr/
-  cp -rf $srcdir/dest/usr/lib ${pkgdir}/usr/
-  rm -rf ${pkgdir}/usr/lib/terminfo
+  mv -v "${pkgname}"/* "${pkgdir}"
 
-  cp -rf ${pkgdir}/usr/include/ncursesw ${pkgdir}/usr/include/ncurses
-  cp -f ${pkgdir}/usr/include/ncursesw/*.h ${pkgdir}/usr/include
+  # FIXME: Do we really have to install the headers 3 times?
+  cp -af "${pkgdir}"/usr/include/ncurses{w,}
+  cp -af "${pkgdir}"/usr/include/ncursesw/*.h ${pkgdir}/usr/include
 
-  cp -f ${pkgdir}/usr/lib/libncursesw.a ${pkgdir}/usr/lib/libncurses.a
-  cp -f ${pkgdir}/usr/lib/libncursesw.dll.a ${pkgdir}/usr/lib/libncurses.dll.a
-  cp -f ${pkgdir}/usr/lib/libncursesw.a ${pkgdir}/usr/lib/libcurses.a
-  cp -f ${pkgdir}/usr/lib/libncursesw.dll.a ${pkgdir}/usr/lib/libcurses.dll.a
+  for _f in form menu ncurses ncurses++ panel tic; do
+    ln -f "${pkgdir}"/usr/lib/lib${_f}{w,}.a
+    ln -f "${pkgdir}"/usr/lib/lib${_f}{w,}.dll.a
+    # FIXME: is this really needed? pkgconf should use Name: field instead of the filename
+    ln -f "${pkgdir}"/usr/lib/pkgconfig/${_f}{w,}.pc
+  done
 
-  cp -f ${pkgdir}/usr/lib/libpanelw.a ${pkgdir}/usr/lib/libpanel.a
-  cp -f ${pkgdir}/usr/lib/libpanelw.dll.a ${pkgdir}/usr/lib/libpanel.dll.a
-
-  cp -f ${pkgdir}/usr/lib/libmenuw.a ${pkgdir}/usr/lib/libmenu.a
-  cp -f ${pkgdir}/usr/lib/libmenuw.dll.a ${pkgdir}/usr/lib/libmenu.dll.a
-
-  cp -f ${pkgdir}/usr/lib/pkgconfig/formw.pc ${pkgdir}/usr/lib/pkgconfig/form.pc
-  cp -f ${pkgdir}/usr/lib/pkgconfig/menuw.pc ${pkgdir}/usr/lib/pkgconfig/menu.pc
-  cp -f ${pkgdir}/usr/lib/pkgconfig/ncurses++w.pc ${pkgdir}/usr/lib/pkgconfig/ncurses++.pc
-  cp -f ${pkgdir}/usr/lib/pkgconfig/ncursesw.pc ${pkgdir}/usr/lib/pkgconfig/ncurses.pc
-  cp -f ${pkgdir}/usr/lib/pkgconfig/panelw.pc ${pkgdir}/usr/lib/pkgconfig/panel.pc
-  cp -f ${pkgdir}/usr/lib/pkgconfig/ticw.pc ${pkgdir}/usr/lib/pkgconfig/tic.pc
+  ln -f "${pkgdir}"/usr/lib/lib{ncursesw,curses}.a
+  ln -f "${pkgdir}"/usr/lib/lib{ncursesw,curses}.dll.a
 }
