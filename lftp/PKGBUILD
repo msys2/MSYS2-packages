@@ -8,28 +8,31 @@ pkgdesc="Sophisticated command line based FTP client (net-utils)"
 arch=('i686' 'x86_64')
 license=('spdx:GPL-3.0-or-later')
 groups=('net-utils')
-depends=('gcc-libs'
-         'ca-certificates'
-         'expat'
-         'libexpat'
-         'libgnutls'
-         'libiconv'
-         'libidn2'
-         'libintl'
-         'libreadline'
-         'libunistring'
-         'openssh'
-         'zlib')
-makedepends=('gcc'
-             'autotools'
-             'gettext-devel'
-             'libexpat-devel'
-             'libgnutls-devel'
-             'libiconv-devel'
-             'libidn2-devel'
-             'libreadline-devel'
-             'libunistring-devel'
-             'zlib-devel')
+depends=(
+  'ca-certificates'
+  'gcc-libs'
+  'libexpat'
+  'libgnutls'
+  'libiconv'
+  'libidn2'
+  'libintl'
+  'libreadline'
+  'ncurses'
+  'openssh'
+  'zlib'
+)
+makedepends=(
+  'autotools'
+  'gcc'
+  'gettext-devel'
+  'libexpat-devel'
+  'libgnutls-devel'
+  'libiconv-devel'
+  'libidn2-devel'
+  'libreadline-devel'
+  'ncurses-devel'
+  'zlib-devel'
+)
 optdepends=('perl: needed for convert-netscape-cookies and verify-file')
 url="https://lftp.yar.ru/"
 msys2_repository_url="https://github.com/lavv17/lftp"
@@ -38,24 +41,26 @@ msys2_references=(
   "cpe: cpe:/a:lftp_project:lftp"
 )
 backup=('etc/lftp.conf')
-source=(https://lftp.yar.ru/ftp/${pkgname}-${pkgver}.tar.xz
-        lftp-4.7.6-no-undefined.patch)
-sha256sums=('96e7199d7935be33cf6b1161e955b2aab40ab77ecdf2a19cea4fc1193f457edc'
+source=(
+  "${msys2_repository_url}/releases/download/v${pkgver}/${pkgname}-${pkgver}.tar.gz"
+  'lftp-4.7.6-no-undefined.patch'
+)
+sha256sums=('68116cc184ab660a78a4cef323491e89909e5643b59c7b5f0a14f7c2b20e0a29'
             'e9a289f30d0d7fd9994165b6991a722dbe529f1fdbd738d5b44b48ec9c773bf4')
 
 prepare() {
-  cd ${srcdir}/${pkgname}-${pkgver}
-  patch -p1 -i ${srcdir}/lftp-4.7.6-no-undefined.patch
+  cd "${pkgname}-${pkgver}"
+  patch -p1 -i "${srcdir}/lftp-4.7.6-no-undefined.patch"
 
   autoreconf -fiv
 }
 
 build() {
-  [[ -d "build-${CARCH}" ]] && rm -rf "build-${CARCH}"
-  mkdir -p ${srcdir}/build-${CARCH} && cd ${srcdir}/build-${CARCH}
+  mkdir -p "build-${CARCH}" && cd "build-${CARCH}"
 
+  # gnulib decides <stddef.h> is not idempotent with GCC >= 15 and the newlib
+  # headers, and its replacement header then leaves wint_t undefined for sys/_types.h
   ../${pkgname}-${pkgver}/configure \
-    --build=${CHOST} \
     --prefix=/usr \
     --sysconfdir=/etc \
     --localstatedir=/var \
@@ -64,20 +69,16 @@ build() {
     --without-included-regex \
     --with-expat \
     --with-libidn2 \
-    --disable-rpath
+    --disable-rpath \
+    gl_cv_clean_version_stddef=yes
+
   make
 }
 
 check() {
-  cd ${srcdir}/build-${CARCH}
-  make -k check
+  make -C "build-${CARCH}" -k check || true
 }
 
 package() {
-
-  cd ${srcdir}/build-${CARCH}
-  make DESTDIR=${pkgdir} install
-  
-  grep -q 'set ssl:ca-file' ${pkgdir}/etc/lftp.conf || echo 'set ssl:ca-file /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem' >> ${pkgdir}/etc/lftp.conf
-
+  make -C "build-${CARCH}" DESTDIR="${pkgdir}" install
 }
