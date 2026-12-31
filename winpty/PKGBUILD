@@ -6,14 +6,16 @@
 _realname=winpty
 pkgname="${_realname}"
 pkgver=0.4.3
-pkgrel=3
+pkgrel=4
 pkgdesc="A Windows software package providing an interface similar to a Unix pty-master for communicating with Windows console programs"
-arch=('i686' 'x86_64')
+arch=('i686' 'x86_64' 'aarch64')
 url="https://github.com/rprichard/winpty"
 license=('spdx:MIT')
 makedepends=(tar 'autotools' xz gcc)
 if [[ "${CARCH}" == 'i686' ]]; then
   makedepends+=('mingw-w64-cross-mingw32-gcc')
+elif [[ "${CARCH}" == 'aarch64' ]]; then
+  makedepends+=('mingw-w64-cross-mingwarm64-gcc')
 else
   makedepends+=('mingw-w64-cross-mingw64-gcc')
 fi
@@ -27,14 +29,16 @@ source=("${_realname}-${pkgver}.tar.gz::https://github.com/rprichard/${_realname
         path_conv.h::'https://github.com/Alexpux/path_convert/raw/2aa1874a513e919fcf3e10d65fce4bb7336ef219/src/path_conv.h'
         0001-Apply-POSIX-to-Win-conversion-on-all-arguments-on-MSYS.patch
         0002-fix-path-conversion.patch
-        0003-restore-old-macro.patch)
+        0003-restore-old-macro.patch
+        0004-configure-look-for-the-pc-cygwin-g-compiler.patch)
 
 sha256sums=('093037c39f9c899d79b74d5e15ff74fb59a98c492c5ed621e97e1090c3442865'
             '7181d260592dc193f235965f202a5509b113d8b478efae3f06176b8625b683cc'
             'c84e4edc5a1e387dc1ea06445db76a7bfe43e816f0c32558ce8d8562378d5782'
             'c9705d86feba11f1155e4259d28131afb14db3c30c17efe96bdd655afa72ee04'
             '47568cc4ee701c936f49bce4958c05b19260bb85a9cdea0ab8b4d9bf8a1133bd'
-            'cf4ecc9ea3f26ab96bcfd21917c8f56a3eb7785d4e719955f45925d79cf38e95')
+            'cf4ecc9ea3f26ab96bcfd21917c8f56a3eb7785d4e719955f45925d79cf38e95'
+            '3cd1e1c86c2f9d4ff60205f4ba73b29780dd15a4678c189036299a42344e554d')
 
 consolidate() {
   cp ../path_conv.cc src/unix-adapter/path_conv.cc
@@ -48,12 +52,32 @@ prepare() {
   patch -p1 -i ${srcdir}/0002-fix-path-conversion.patch
   # Removed in https://github.com/cygwin/cygwin/commit/c41f0e700a4865ed1bf23621e9c76343ae5f8587
   patch -p1 -i ${srcdir}/0003-restore-old-macro.patch
+  # MSYS2's g++ is ${CHOST}-g++ with CHOST=x86_64-pc-cygwin now
+  patch -p1 -i ${srcdir}/0004-configure-look-for-the-pc-cygwin-g-compiler.patch
 }
 
 build() {
   cd "${srcdir}/${_realname}-${pkgver}"
-  ./configure --build=${CHOST} \
-    --prefix=/usr
+  # aarch64-pc-cygwin cross: configure picks both compilers from `uname -m`,
+  # i.e. the x86_64 build host's, and requires them to be installed; it has
+  # no option to name others.  Write the config.mk it would write on an
+  # aarch64 MSYS2 instead: winpty.exe (the MSYS side) and
+  # winpty-agent.exe/winpty.dll (the native side) with the aarch64 compilers.
+  if [[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]]; then
+    cat > config.mk <<'EOF'
+UNIX_CXX=aarch64-pc-cygwin-g++
+UNIX_LDFLAGS_STATIC=-static -static-libgcc -static-libstdc++
+MINGW_CXX=aarch64-w64-mingw32-g++
+COMMIT_HASH := none
+COMMIT_HASH_DEP := config.mk
+EOF
+    # `make install` strips with `install -s`, i.e. the host strip, which
+    # does not know aarch64 PE files.
+    sed -i 's/ -p -s / -p -s --strip-program=aarch64-pc-cygwin-strip /' Makefile
+  else
+    ./configure --build=${CHOST} \
+      --prefix=/usr
+  fi
 
   make UNIX_ADAPTER_EXE=winpty.exe
 }

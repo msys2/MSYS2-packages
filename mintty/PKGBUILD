@@ -2,10 +2,10 @@
 
 pkgname=mintty
 pkgver=3.8.4
-pkgrel=1
+pkgrel=2
 epoch=1
 pkgdesc="Terminal emulator with native Windows look and feel"
-arch=('i686' 'x86_64')
+arch=('i686' 'x86_64' 'aarch64')
 license=('spdx:GPL-3.0-or-later')
 depends=('sh')
 makedepends=('gcc')
@@ -16,13 +16,31 @@ msys2_references=(
 )
 backup=('etc/minttyrc')
 source=(${pkgname}-${pkgver}.tar.gz::https://github.com/mintty/mintty/archive/${pkgver}.tar.gz
-        "minttyrc")
+        "minttyrc"
+        "0001-Makefile-tune-for-atom-on-x86-only.patch")
 sha256sums=('1a13853d18038b0e11845495502a0e06857e00df74f1b493fd2c2017b4d8900d'
-            'ce43a9b0c8eb01a695d0543ceb56c9281708a02aaf92021b72d0f0b69a7feeb9')
+            'ce43a9b0c8eb01a695d0543ceb56c9281708a02aaf92021b72d0f0b69a7feeb9'
+            '5117d149acddf26bc94248da5addf8bb196cf9786bc0e285e82250eac2833e5b')
+
+prepare() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  # -mtune=atom is an x86 CPU; keep it for x86 compilers only
+  patch -Np1 -i "${srcdir}/0001-Makefile-tune-for-atom-on-x86-only.patch"
+}
 
 build() {
   cd "${srcdir}/${pkgname}-${pkgver}"
-  make
+  # aarch64-pc-cygwin cross: src/Makefile derives the compiler and its
+  # platform from `uname`, i.e. from the x86_64 build host.  Name them
+  # instead; TARGET is also what `mintty --version` prints in brackets, so
+  # use the form a native build would produce (Msys-aarch64).
+  local _xargs=()
+  if [[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]]; then
+    _xargs=(TARGET=Msys-aarch64 platform=msysarm64
+            CC=aarch64-pc-cygwin-gcc
+            RC=aarch64-pc-cygwin-windres)
+  fi
+  make "${_xargs[@]}"
 }
 
 package() {

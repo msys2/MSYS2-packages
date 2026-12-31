@@ -4,9 +4,9 @@ _perlname='Net-SSLeay'
 _realname="${_perlname,,}"
 pkgname=perl-${_realname}
 pkgver=1.96
-pkgrel=5
+pkgrel=6
 pkgdesc="Perl extension for using OpenSSL"
-arch=('i686' 'x86_64')
+arch=('i686' 'x86_64' 'aarch64')
 license=('spdx:Artistic-2.0')
 url="https://metacpan.org/dist/Net-SSLeay/"
 msys2_references=(
@@ -37,14 +37,48 @@ build() {
   export OPTIMIZE="$CFLAGS"
   export OPENSSL_PREFIX=/usr
 
+  # aarch64-pc-cygwin cross: Makefile.PL runs under the target's perl (it
+  # runs natively on the ARM64 build machine), so MakeMaker takes the
+  # target's %Config and runs the target's openssl; the cross compiler
+  # builds against the sysroot's perl and OpenSSL, through a prefix both
+  # runtimes resolve.
+  local _perl=perl _mmargs=() _perl5lib=
+  if [[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]]; then
+    local _s=/usr/aarch64-pc-cygwin
+    _perl=${_s}/usr/bin/perl.exe
+    export OPENSSL_PREFIX=${_s}/usr
+    _mmargs=(CC=aarch64-pc-cygwin-gcc LD=aarch64-pc-cygwin-gcc
+             PERL_INC=${_s}/usr/lib/perl5/core_perl/CORE
+             PERL_ARCHLIB=${_s}/usr/lib/perl5/core_perl
+             PERL=${_perl} FULLPERL=${_perl})
+    # The sysroot fstab of the CI gives the target perl the build machine's
+    # MSYS2 root, where /usr/lib/perl5 is the host's x86_64 perl: point its
+    # @INC and MakeMaker's -I at the sysroot's library.  The x86_64 runtime
+    # takes the aarch64 perl for a Windows program and would turn the list
+    # into Windows paths, which perl splits at the drive colons.
+    local -x MSYS2_ENV_CONV_EXCL=${MSYS2_ENV_CONV_EXCL:+${MSYS2_ENV_CONV_EXCL};}PERL5LIB
+    _perl5lib=${_s}/usr/lib/perl5/vendor_perl:${_s}/usr/share/perl5/vendor_perl:${_s}/usr/lib/perl5/core_perl:${_s}/usr/share/perl5/core_perl
+    _mmargs+=(PERL_LIB=${_s}/usr/share/perl5/core_perl)
+    local -x PERL5LIB=${_perl5lib}
+  fi
+
   # install module in vendor directories.
-  PERL_MM_USE_DEFAULT=1 perl Makefile.PL -- INSTALLDIRS=vendor
+  PERL_MM_USE_DEFAULT=1 ${_perl} Makefile.PL -- INSTALLDIRS=vendor "${_mmargs[@]}"
   make
 }
 
 package() {
   cd ${srcdir}/${_perlname}-${pkgver}
 
-  make install DESTDIR=${pkgdir}
+  # (the cross arm's install runs on the ARM64 runtime: hand it a path both
+  # runtimes resolve)
+  local _dest=${pkgdir}
+  if [[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]]; then
+    _dest=$(cygpath -m "${_dest}")
+    local _s=/usr/aarch64-pc-cygwin
+    local -x PERL5LIB=${_s}/usr/lib/perl5/vendor_perl:${_s}/usr/share/perl5/vendor_perl:${_s}/usr/lib/perl5/core_perl:${_s}/usr/share/perl5/core_perl
+    local -x MSYS2_ENV_CONV_EXCL=${MSYS2_ENV_CONV_EXCL:+${MSYS2_ENV_CONV_EXCL};}PERL5LIB
+  fi
+  make install DESTDIR="${_dest}"
   install -D -m644 README "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
 }

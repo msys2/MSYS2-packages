@@ -2,11 +2,11 @@
 
 pkgname=gnupg
 pkgver=2.4.9
-pkgrel=4
+pkgrel=5
 pkgdesc='Complete and free implementation of the OpenPGP standard'
 url='https://gnupg.org/'
 license=('spdx:GPL-3.0-or-later')
-arch=('i686' 'x86_64')
+arch=('i686' 'x86_64' 'aarch64')
 msys2_changelog_url='https://git.gnupg.org/cgi-bin/gitweb.cgi?p=gnupg.git;a=blob;f=NEWS;hb=HEAD'
 msys2_documentation_url='https://www.gnupg.org/documentation'
 msys2_repository_url='https://git.gnupg.org/cgi-bin/gitweb.cgi?p=gnupg.git'
@@ -159,9 +159,24 @@ prepare() {
 }
 
 build() {
+  # aarch64-pc-cygwin cross: --host selects the cross compiler, and
+  # pkg-config has to read the sysroot's gnutls.pc; with the build host's
+  # .pc files configure finds no GnuTLS and silently skips dirmngr.
+  local _xargs=()
+  if [[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]]; then
+    # The libiconv/libintl search would add the build host's /usr/lib;
+    # point it at the sysroot instead or iconv is "not found".
+    _xargs+=(--build=${CHOST} --host=aarch64-pc-cygwin
+             --without-libintl-prefix --without-libiconv-prefix)
+    export PKG_CONFIG_LIBDIR=/usr/aarch64-pc-cygwin/usr/lib/pkgconfig
+    export PKG_CONFIG_SYSROOT_DIR=/usr/aarch64-pc-cygwin
+    CPPFLAGS+=" -I/usr/aarch64-pc-cygwin/usr/include"
+    LDFLAGS+=" -L/usr/aarch64-pc-cygwin/usr/lib"
+  fi
   cd "${pkgname}-${pkgver}"
 
   ./configure \
+    "${_xargs[@]}" \
     --prefix=/usr \
     --sysconfdir=/etc \
     --localstatedir=/var \

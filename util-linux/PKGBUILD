@@ -2,9 +2,9 @@
 
 pkgname=('util-linux' 'libutil-linux' 'libutil-linux-devel')
 pkgver=2.42.4
-pkgrel=1
+pkgrel=2
 pkgdesc="Miscellaneous system utilities for Linux"
-arch=('i686' 'x86_64')
+arch=('i686' 'x86_64' 'aarch64')
 license=('spdx:GPL-2.0-or-later')
 url="https://www.kernel.org/pub/linux/utils/util-linux/"
 msys2_repository_url='https://github.com/util-linux/util-linux'
@@ -94,6 +94,24 @@ build() {
   CPPFLAGS+=" -D__USE_LINUX_IOCTL_DEFS"
 
   export MSYSTEM=CYGWIN
+
+  # aarch64-pc-cygwin cross: --host selects the cross compiler.
+  local _xargs=()
+  if [[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]]; then
+    _xargs+=(--build=${CHOST} --host=aarch64-pc-cygwin)
+    # The bundled libtool only recognises x86 import libraries
+    # ("file format pe-x86-64"), so it drops the full path to
+    # libintl.dll.a that gettext's macros hand it as a "static archive",
+    # and libblkid.la fails to link with undefined libintl_gettext.
+    _xargs+=(lt_cv_deplibs_check_method=pass_all)
+    # Look for .pc files in the sysroot only.  With the host search path,
+    # liblastlog2's sqlite3 check passes only where the host happens to
+    # have libsqlite-devel installed, and fails everywhere else.
+    export PKG_CONFIG_PATH=
+    export PKG_CONFIG_LIBDIR=/usr/aarch64-pc-cygwin/usr/lib/pkgconfig
+    export PKG_CONFIG_SYSROOT_DIR=/usr/aarch64-pc-cygwin
+  fi
+
   local -a extra_config
   # 32-bit cygwin only has 32-bit time_t
   # https://github.com/msys2/MSYS2-packages/issues/4078
@@ -103,6 +121,7 @@ build() {
     extra_config+=("--disable-year2038" "--disable-fallocate")
   fi
   ../${pkgname}-${pkgver}/configure \
+    "${_xargs[@]}" \
     --prefix=/usr \
     --bindir=/usr/bin \
     --sbindir=/usr/bin \

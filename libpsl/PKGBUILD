@@ -3,10 +3,10 @@
 pkgbase=libpsl
 pkgname=("${pkgbase}" "${pkgbase}-devel")
 pkgver=0.23.3
-pkgrel=2
+pkgrel=3
 pkgdesc='Public Suffix List library'
 url='https://github.com/rockdaboot/libpsl'
-arch=('i686' 'x86_64')
+arch=('i686' 'x86_64' 'aarch64')
 msys2_repository_url='https://github.com/rockdaboot/libpsl'
 msys2_references=(
   'archlinux: libpsl'
@@ -34,8 +34,36 @@ prepare() {
 build() {
   cd "${pkgbase}-${pkgver}"
 
+  # aarch64-pc-cygwin cross: a meson cross file names the cross tools and the
+  # target, and points pkg-config at the toolchain sysroot, where the aarch64
+  # libidn2 and libunistring are.  The public suffix data and python come
+  # from the host.
+  local _xargs=()
+  if [[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]]; then
+    cat > "${srcdir}/cross.ini" <<'EOF'
+[binaries]
+c = 'aarch64-pc-cygwin-gcc'
+ar = 'aarch64-pc-cygwin-ar'
+strip = 'aarch64-pc-cygwin-strip'
+windres = 'aarch64-pc-cygwin-windres'
+pkg-config = 'pkg-config'
+
+[properties]
+sys_root = '/usr/aarch64-pc-cygwin'
+pkg_config_libdir = '/usr/aarch64-pc-cygwin/usr/lib/pkgconfig'
+
+[host_machine]
+system = 'cygwin'
+cpu_family = 'aarch64'
+cpu = 'aarch64'
+endian = 'little'
+EOF
+    _xargs=(--cross-file="${srcdir}/cross.ini")
+  fi
+
   LC_CTYPE=en_US.UTF-8 \
     meson setup "build-${CARCH}" \
+    "${_xargs[@]}" \
     --buildtype=plain \
     --prefix=/usr \
     --default-library=both \

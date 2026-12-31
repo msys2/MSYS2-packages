@@ -15,9 +15,9 @@ pkgname=(
   'git-svn'
 )
 pkgver=2.98.0
-pkgrel=2
+pkgrel=3
 pkgdesc="The fast distributed version control system"
-arch=('i686' 'x86_64')
+arch=('i686' 'x86_64' 'aarch64')
 url="https://git-scm.com/"
 msys2_repository_url="https://git.kernel.org/pub/scm/git/git.git"
 msys2_references=(
@@ -45,6 +45,11 @@ makedepends=(
   'xmlto'
   'zlib-devel'
 )
+# aarch64-pc-cygwin cross: Rust has no aarch64-pc-cygwin target, so git is
+# built with NO_RUST (Rust is still optional in git 2.x).
+if [[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]]; then
+  makedepends=($(printf '%s\n' "${makedepends[@]}" | grep -vx rust))
+fi
 source=(
   "https://github.com/git/git/archive/v${pkgver}.tar.gz"
   'git-1.8.4-msys2.patch'
@@ -106,8 +111,24 @@ export PYTHON_PATH='/usr/bin/python'
 build() {
   cd "${pkgname}-${pkgver}"
 
+  # aarch64-pc-cygwin cross: the sysroot headers and libraries, and the
+  # answers to configure's three run tests (measured by running those test
+  # programs on Windows on ARM64; the same as on x86_64).  libcurl is named
+  # directly, because the Makefile would otherwise ask the build machine's
+  # curl-config.
+  local _xconf=() _xmake=(WITH_RUST=1)
+  if [[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]]; then
+    CPPFLAGS+=" -I/usr/aarch64-pc-cygwin/usr/include"
+    LDFLAGS+=" -L/usr/aarch64-pc-cygwin/usr/lib"
+    _xconf=(--build=${CHOST} --host=aarch64-pc-cygwin
+            ac_cv_iconv_omits_bom=no
+            ac_cv_fread_reads_directories=yes
+            ac_cv_snprintf_returns_bogus=no)
+    _xmake=(NO_RUST=1 CURL_CFLAGS= CURL_LDFLAGS=-lcurl)
+  fi
 
   ./configure \
+    "${_xconf[@]}" \
     --prefix=/usr \
     --sysconfdir=/etc \
     --libexecdir=/usr/lib \
@@ -116,7 +137,7 @@ build() {
     --htmldir=/usr/share/doc/git/html \
     --mandir=/usr/share/man
 
-  make INSTALLDIRS=vendor WITH_RUST=1 all
+  make INSTALLDIRS=vendor "${_xmake[@]}" all
   make man
   make -C contrib/subtree prefix=/usr all
 }
@@ -163,7 +184,12 @@ package_git() {
 
   cd "${pkgname}-${pkgver}"
 
-  make INSTALLDIRS=vendor DESTDIR="${pkgdir}" install
+  # cross: the same make variables as in build(), so install does not relink
+  local _xmake=()
+  if [[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]]; then
+    _xmake=(NO_RUST=1 CURL_CFLAGS= CURL_LDFLAGS=-lcurl)
+  fi
+  make INSTALLDIRS=vendor "${_xmake[@]}" DESTDIR="${pkgdir}" install
   make INSTALLDIRS=vendor DESTDIR="${pkgdir}" install-man
 
   # bash completion

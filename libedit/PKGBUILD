@@ -5,9 +5,9 @@ pkgname=('libedit' 'libedit-devel')
 _base_ver=3.1
 _snap_date=20260512
 pkgver=${_snap_date}_${_base_ver}
-pkgrel=1
+pkgrel=2
 pkgdesc="Libedit is an autotool- and libtoolized port of the NetBSD Editline library."
-arch=('i686' 'x86_64')
+arch=('i686' 'x86_64' 'aarch64')
 license=('spdx:BSD-3-Clause')
 url="https://www.thrysoee.dk/editline/"
 depends=('ncurses' 'sh')
@@ -36,11 +36,23 @@ prepare() {
 build() {
   cd "${srcdir}/${pkgname}-${_snap_date}-${_base_ver}"
 
+  # For the aarch64-pc-cygwin cross build ncurses comes from the toolchain
+  # sysroot, not the host /usr, and configure needs --host to stop probing
+  # with the build compiler.
+  local _host_args=(--build=${CHOST})
+  local _inc=/usr/include/ncursesw
+  local _lib=/usr/lib/ncursesw
+  if [[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]]; then
+    _host_args=(--build=${CHOST} --host=aarch64-pc-cygwin)
+    _inc=/usr/aarch64-pc-cygwin/usr/include/ncursesw
+    _lib=/usr/aarch64-pc-cygwin/usr/lib
+  fi
+
   ./configure \
-    --build=${CHOST} \
+    "${_host_args[@]}" \
     --prefix=/usr \
-    CPPFLAGS="$CPPFLAGS -I/usr/include/ncursesw" \
-    LDFLAGS="$LDFLAGS -L/usr/lib/ncursesw"
+    CPPFLAGS="$CPPFLAGS -I${_inc}" \
+    LDFLAGS="$LDFLAGS -L${_lib}"
 
   make
 

@@ -3,9 +3,9 @@
 pkgbase=serf
 pkgname=("lib${pkgbase}" "lib${pkgbase}-devel")
 pkgver=1.3.10
-pkgrel=4
+pkgrel=5
 pkgdesc="High-performance asynchronous HTTP client library"
-arch=('i686' 'x86_64')
+arch=('i686' 'x86_64' 'aarch64')
 url="https://serf.apache.org/"
 msys2_references=(
   "anitya: 1720"
@@ -18,13 +18,15 @@ source=(https://archive.apache.org/dist/serf/${pkgbase}-${pkgver}.tar.bz2
         05-disable-SHLIBVERSION.patch
         06-strcasecmp.patch
         07-sspi-auth.patch
-        08-openssl4.patch)
+        08-openssl4.patch
+        09-SConstruct-AR-RANLIB-from-environment.patch)
 sha256sums=('be81ef08baa2516ecda76a77adf7def7bc3227eeb578b9a33b45f7b41dc064e6'
             '87767cd9b5e568a10f234df46f413a408613965e9d1b8cde1c0145f7eb20f0f1'
             '8057f20b42f5ca49c886aecc33b0686f3505f0d75918a8ec552424c10fd69e35'
             '313b272609729d80dedf608f9f1939526e687fdf4a1b50e1a66505c93c2ee56f'
             '84a43b3b6d3024195fdc69d215898ac426286329025bfa239ebe27a5c7507bc0'
-            '09649037c9ff17e282ffae0fa0d65f0376b55d341359ba45a1df3f666615e193')
+            '09649037c9ff17e282ffae0fa0d65f0376b55d341359ba45a1df3f666615e193'
+            '19ee64788fc8980addbcf0732723765f7a2befd3e3168046fc44fb2d0fcd2f42')
 
 prepare() {
   cd ${pkgbase}-${pkgver}
@@ -34,12 +36,29 @@ prepare() {
   patch -p1 -i ${srcdir}/06-strcasecmp.patch
   patch -p1 -i ${srcdir}/07-sspi-auth.patch
   patch -p1 -i ${srcdir}/08-openssl4.patch
+  # aarch64-pc-cygwin cross: the target's ar and ranlib, from the environment
+  if [[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]]; then
+    patch -p1 -i ${srcdir}/09-SConstruct-AR-RANLIB-from-environment.patch
+  fi
 }
 
 build() {
   cd ${pkgbase}-${pkgver}
+
+  # aarch64-pc-cygwin cross: the cross compiler, and apr, apr-util,
+  # OpenSSL, zlib and heimdal's GSSAPI from the sysroot; the target's ar
+  # and ranlib through the environment (09).
+  local _xargs=(GSSAPI=/usr/bin/krb5-config)
+  if [[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]]; then
+    local _s=/usr/aarch64-pc-cygwin/usr
+    _xargs=(CC=aarch64-pc-cygwin-gcc
+            APR=${_s}/bin/apr-1-config APU=${_s}/bin/apu-1-config
+            OPENSSL=${_s} ZLIB=${_s} GSSAPI=${_s}/bin/krb5-config)
+    export AR=aarch64-pc-cygwin-ar RANLIB=aarch64-pc-cygwin-ranlib
+  fi
+
   scons PREFIX=/usr \
-        GSSAPI=/usr/bin/krb5-config \
+        "${_xargs[@]}" \
         CFLAGS="${CFLAGS} -D_XOPEN_SOURCE=700"
 
   install -d "${srcdir}/dest/usr"

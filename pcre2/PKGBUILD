@@ -3,9 +3,9 @@
 pkgbase=pcre2
 pkgname=('pcre2' 'libpcre2_8' 'libpcre2_16' 'libpcre2_32' 'libpcre2posix' 'pcre2-devel')
 pkgver=10.50
-pkgrel=1
+pkgrel=2
 pkgdesc="A library that implements Perl 5-style regular expressions"
-arch=('i686' 'x86_64')
+arch=('i686' 'x86_64' 'aarch64')
 url="https://www.pcre.org/"
 msys2_repository_url="https://github.com/PCRE2Project/pcre2"
 msys2_changelog_url="https://github.com/PCRE2Project/pcre2/blob/master/NEWS"
@@ -38,8 +38,16 @@ prepare() {
 build() {
   cd "${pkgname}-${pkgver}"
 
+  # aarch64-pc-cygwin cross: --host selects the cross compiler; libbz2,
+  # zlib and readline come from the toolchain sysroot.
+  local _xargs=(--build=${CHOST})
+  if [[ ${CARCH} == aarch64 || -n ${MSYS2_ARM64_CROSS:-} ]]; then
+    _xargs+=(--host=aarch64-pc-cygwin)
+    CPPFLAGS+=" -I/usr/aarch64-pc-cygwin/usr/include"
+    LDFLAGS+=" -L/usr/aarch64-pc-cygwin/usr/lib"
+  fi
   ./configure \
-    --build=${CHOST} \
+    "${_xargs[@]}" \
     --prefix=/usr \
     --disable-jit \
     --enable-pcre2-8 \
