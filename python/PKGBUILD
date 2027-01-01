@@ -2,9 +2,9 @@
 # Contributor: Ray Donnelly <mingw.android@gmail.com>
 
 pkgbase=python
-pkgname=('python' 'python-devel')
+pkgname=('python' 'libpython-devel' 'libpython-testsuite')
 pkgver=3.15.3
-pkgrel=2
+pkgrel=3
 _pybasever=${pkgver%.*}
 pkgdesc="Next generation of the python high-level scripting language"
 arch=('i686' 'x86_64')
@@ -16,41 +16,44 @@ msys2_references=(
   "cpe: cpe:/a:python_software_foundation:python"
 )
 makedepends=(
+  'autoconf-archive'
+  'autotools'
+  'gcc'
+  'gettext-devel'
+  'git'
   'libbz2-devel'
   'libexpat-devel'
-  'mpdecimal-devel'
-  'libsqlite-devel'
   'libffi-devel'
-  'ncurses-devel'
-  'libreadline-devel'
   'liblzma-devel'
+  'libreadline-devel'
+  'libsqlite-devel'
+  'libzstd-devel'
+  'mpdecimal-devel'
+  'ncurses-devel'
   'openssl-devel'
   'zlib-devel'
-  'libzstd-devel'
-  'autotools'
-  'autoconf-archive'
-  'gcc'
-  'git'
 )
-source=(https://www.python.org/ftp/python/${pkgver%rc*}/Python-${pkgver}.tar.xz
-        003-3.4-select-cygwin.patch
-        005-3.7-ctypes-msys.patch
-        012-3.8-pep3149-cygwin.patch
-        027-install-import-library.patch
-        900-msysize.patch
-        920-allow-win-drives-in-os-path-isabs.patch
-        930-cygwin-strerror-r-gnu.patch
-        936-cygwin-fma.patch
-        937-build-details-no-static-lib.patch
-        938-cygwin-log2-powers-of-two.patch
-        939-cygwin-thread-name-maxlen.patch
-        960-cygwin-fix-tests.patch
-        965-cygwin-multiprocessing-waitpid.patch
-        966-cygwin-ssl-not-connected.patch
-        967-cygwin-keep-executable-name.patch
-        990-cygwin-default-to-spawn-for-multiprocessing-and-disa.patch
-        991-py-limited-api.patch
-        EXTERNALLY-MANAGED)
+source=(
+  https://www.python.org/ftp/python/${pkgver%rc*}/Python-${pkgver}.tar.xz
+  003-3.4-select-cygwin.patch
+  005-3.7-ctypes-msys.patch
+  012-3.8-pep3149-cygwin.patch
+  027-install-import-library.patch
+  900-msysize.patch
+  920-allow-win-drives-in-os-path-isabs.patch
+  930-cygwin-strerror-r-gnu.patch
+  936-cygwin-fma.patch
+  937-build-details-no-static-lib.patch
+  938-cygwin-log2-powers-of-two.patch
+  939-cygwin-thread-name-maxlen.patch
+  960-cygwin-fix-tests.patch
+  965-cygwin-multiprocessing-waitpid.patch
+  966-cygwin-ssl-not-connected.patch
+  967-cygwin-keep-executable-name.patch
+  990-cygwin-default-to-spawn-for-multiprocessing-and-disa.patch
+  991-py-limited-api.patch
+  EXTERNALLY-MANAGED
+)
 sha256sums=('56662f9aa410e0477977b21dcda5f81884e5e0083c915e7259d2f4ccde4fb1a8'
             '03d35191e1b1c7c32479a2014d39ccc63b3e7d939d9902bb5c14f8f5256f124b'
             'd2459c197bb2c3afb9845fe3eec995d81225ab89a80427e9baa35e85ff186e49'
@@ -80,7 +83,7 @@ apply_patch_with_msg() {
 }
 
 prepare() {
-  cd "${srcdir}/Python-${pkgver}"
+  cd "Python-${pkgver}"
 
   apply_patch_with_msg \
     003-3.4-select-cygwin.patch \
@@ -137,19 +140,34 @@ check() {
   ./python.exe -m test.regrtest -x test_posixpath test_logging
 }
 
+_pick() {
+  local p="$1" f d; shift
+  for f; do
+    d="${srcdir}/${p}/${f}"
+    mkdir -vp "$(dirname "${d}")"
+    mv -v "${f}" "${d}"
+    rmdir -vp --ignore-fail-on-non-empty "$(dirname "${f}")"
+  done
+}
+
 package_python() {
   depends=(
     'libbz2'
     'libexpat'
     'libffi'
+    'libintl'
     'liblzma'
-    'mpdecimal'
-    'ncurses'
     'libopenssl'
     'libreadline'
     'libsqlite'
-    'zlib'
     'libzstd'
+    'mpdecimal'
+    'ncurses'
+    'zlib'
+  )
+  optdepends=(
+    'libpython-devel: for building Python extensions'
+    'libpython-testsuite: for running the CPython regression test suite'
   )
   provides=('python3')
   replaces=('python3')
@@ -184,13 +202,40 @@ package_python() {
   done
 
   # PEP668
-  install -Dm644 "$srcdir"/EXTERNALLY-MANAGED -t "${pkgdir}/usr/lib/python${_pybasever}/"
+  install -Dm644 "${srcdir}/EXTERNALLY-MANAGED" -t "${pkgdir}/usr/lib/python${_pybasever}/"
 
   # License
-  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  install -Dm644 LICENSE -t "${pkgdir}/usr/share/licenses/${pkgname}/"
+
+  cd "${pkgdir}"
+
+  _pick libpython-devel usr/bin/python*-config
+  _pick libpython-devel usr/include/
+  _pick libpython-devel usr/lib/*.dll.a
+  _pick libpython-devel usr/lib/pkgconfig/
+  _pick libpython-devel usr/lib/python${_pybasever}/config-${_pybasever}-*/
+
+  _pick libpython-testsuite usr/lib/python${_pybasever}/test/
+  _pick libpython-testsuite usr/lib/python${_pybasever}/idlelib/idle_test/
+  _pick libpython-testsuite usr/lib/python${_pybasever}/lib-dynload/_test*.dll
 }
 
-package_python-devel() {
-  pkgdesc="Python headers and dev dependencies"
-  depends=("python=${pkgver}")
+package_libpython-devel() {
+  pkgdesc='Python headers, import libraries and development tools'
+  depends=(
+    "python=${pkgver}-${pkgrel}"
+    'gettext-devel'
+  )
+  conflicts=('python-devel')
+  provides=("python-devel=${pkgver}-${pkgrel}")
+  replaces=('python-devel')
+
+  mv -v "${pkgname}"/* "${pkgdir}"
+}
+
+package_libpython-testsuite() {
+  pkgdesc='Regression test suite for the Python interpreter and standard library'
+  depends=("libpython-devel=${pkgver}-${pkgrel}")
+
+  mv -v "${pkgname}"/* "${pkgdir}"
 }
