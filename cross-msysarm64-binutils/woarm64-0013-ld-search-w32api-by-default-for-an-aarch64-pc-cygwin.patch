@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: aswin-mcw <aswin.kalies@multicorewareinc.com>
+Date: Mon, 14 Dec 2026 14:56:58 +0530
+Subject: [PATCH] ld: search w32api by default for an aarch64-pc-cygwin cross
+ ld
+
+A cross ld for i686 or x86_64 Cygwin adds ${tooldir}/lib/w32api to its
+default library search path, so -lkernel32 and the other Win32 import
+libraries are found without a -L, and after every directory given with
+-L.  aarch64-*-cygwin* shared the MinGW case and got no such path, so the
+cross gcc had to add -L.../lib/w32api through its specs file.  Placed in
+*link, that -L came before gcc's own library directories, and w32api's
+libuuid.a (Windows GUIDs) shadowed util-linux's libuuid.
+
+Give aarch64-*-cygwin* its own case with the same LIB_PATH as the other
+Cygwin cross targets.  A native ld already gets /usr/lib/w32api through
+NATIVE_LIB_DIRS.
+
+Signed-off-by: aswin-mcw <aswin.kalies@multicorewareinc.com>
+---
+ ld/configure.tgt | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/ld/configure.tgt b/ld/configure.tgt
+index 21c4f775598..d0cb4da354c 100644
+--- a/ld/configure.tgt
++++ b/ld/configure.tgt
+@@ -125,11 +125,16 @@ aarch64-*-haiku*)	targ_emul=aarch64haiku
+ aarch64-*-nto*)		targ_emul=aarch64nto
+ 			targ_extra_emuls="aarch64elf aarch64elf32 aarch64elf32b aarch64elfb armelf armelfb"
+ 			;;
+-aarch64-*-pe* | aarch64-*-mingw* | aarch64-*-cygwin*)
++aarch64-*-pe* | aarch64-*-mingw*)
+ 			targ_emul=aarch64pe
+ 			targ_extra_emuls="arm64pe"
+ 			targ_extra_ofiles="deffilep.o pep-dll.o pe-dll.o pdb.o"
+ 			;;
++aarch64-*-cygwin*)	targ_emul=aarch64pe
++			targ_extra_emuls="arm64pe"
++			targ_extra_ofiles="deffilep.o pep-dll.o pe-dll.o pdb.o"
++			test "$targ" != "$host" && LIB_PATH='${tooldir}/lib/w32api'
++			;;
+ alpha*-*-freebsd* | alpha*-*-kfreebsd*-gnu)
+ 			targ_emul=elf64alpha_fbsd
+ 			targ_extra_emuls="elf64alpha alpha"
+-- 
+2.49.0.windows.1
+
