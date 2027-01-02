@@ -1,0 +1,839 @@
+# Maintainer: Windows on ARM Experiments
+
+_realname=msys2-runtime
+pkgbase=${_realname}
+# Collision-free cross pkgname: never the host names
+# msys2-runtime / msys2-runtime-devel. This stage-1 winsup recipe is
+# bootstrap-only (package_*() below stay commented out — the shippable runtime
+# is stage-2's cross-msysarm64-runtime); the rename keeps the pkgname-lint green
+# and prevents any accidental host-clobbering build.
+pkgname=cross-msysarm64-runtime-stage1
+pkgver=3.6.7
+pkgrel=14
+pkgdesc="Cygwin POSIX emulation engine for aarch64-pc-cygwin"
+arch=('x86_64')
+options=('!strip' '!buildflags')
+url="https://cygwin.com"
+license=('GPL')
+makedepends=(
+  "cross-msysarm64-gcc-stage1"        # provides: aarch64-pc-cygwin-gcc, libgcc.a, crtbegin/end.o
+  "cross-msysarm64-binutils"          # provides: aarch64-pc-cygwin-ld, ar, etc.
+  "cross-msysarm64-w32api-headers"    # provides: sysroot/include/w32api/*.h
+  "cross-msysarm64-runtime-devel"     # provides: sysroot/include/ (newlib + cygwin headers)
+  "mingw-w64-cross-mingwarm64-gcc"    # provides: aarch64-w64-mingw32-g++ for mingw helper
+  "mingw-w64-cross-mingwarm64-crt"    # provides: /opt/aarch64-w64-mingw32/lib/
+  "mingw-w64-cross-mingwarm64-zlib"   # provides: /opt/aarch64-w64-mingw32/lib/libz.a
+  "cocom"                             # provides: osfmk tool for mach interface generation
+  "git"
+  "autotools"
+  "gcc"                               # native host compiler for the in-tree
+                                      # newlib build (CC=gcc, host tools)
+  "binutils"                          # native ar/ranlib/nm/objdump/strip
+  "file"                              # ARM64 PE checks gate on `file` output
+)
+_upstream_commit=da84778cbc92590c1996c02c68c5a3d3c49e00af
+source=(
+  # Upstream msys2-runtime, pinned to the commit our AArch64 series is based on.
+  # Our changes are the woarm64-*.patch series below, generated from
+  # runtime-upstream-9-sep-nomsys with  git format-patch msys2-3.6.10..HEAD
+  "${_realname}::git+https://github.com/msys2/msys2-runtime#commit=${_upstream_commit}"
+  woarm64-0001-Cygwin-testsuite-Fix-compilation-for-arm64.patch
+  woarm64-0002-Cygwin-testsuite-More-fixes-for-compatibility-w.patch
+  woarm64-0003-newlib-libc-define-_ctype-for-AArch64-Cygwin.patch
+  woarm64-0004-Cygwin-configure-allow-configuring-winsup-for-A.patch
+  woarm64-0005-Cygwin-fix-compatibility-with-GCC-15.patch
+  woarm64-0006-Cygwin-fix-MALLOC_ALIGNMENT-already-defined-in-.patch
+  woarm64-0007-Cygwin-obtain-stack-pointer-on-AArch64.patch
+  woarm64-0008-Cygwin-obtain-stack-base-on-AArch64.patch
+  woarm64-0009-Cygwin-implement-spinlock-pause-for-AArch64.patch
+  woarm64-0010-Cygwin-implement-spinlock-pause-for-AArch64.patch
+  woarm64-0011-Cygwin-fix-syntax-error-in-cpu_relax.h-for-AArc.patch
+  woarm64-0012-Cygwin-stack-base-initialization-for-AArch64.patch
+  woarm64-0013-Cygwin-define-___CTOR_LIST__-and-___DTOR_LIST__.patch
+  woarm64-0014-Cygwin-Aarch64-optimize-pthread_wrapper-registe.patch
+  woarm64-0015-newlib-increase-jump-buffer-length-to-25-to-fit.patch
+  woarm64-0016-Cygwin-add-fastcwd-to-AArch64-build.patch
+  woarm64-0017-Cygwin-gentls_offsets-port-to-support-AArch64.patch
+  woarm64-0018-aarch64-Export-fe-enable-disable-get-except-on-.patch
+  woarm64-0019-Cygwin-define-OUTPUT_FORMAT-and-SEARCH_DIR-for-.patch
+  woarm64-0020-Cygwin-winchild-fix-missing-stdlib.h.patch
+  woarm64-0021-Cygwin-mkimport-port-to-support-AArch64.patch
+  woarm64-0022-Cygwin-profiler-port-to-AArch64.patch
+  woarm64-0023-Cygwin-dumper-port-to-AArch64.patch
+  woarm64-0024-Cygwin-add-dummy-implementation-of-_fe_nomask_e.patch
+  woarm64-0025-Cygwin-malloc_wrapper-port-to-AArch64.patch
+  woarm64-0026-Cygwin-signal-make-context-structures-registers.patch
+  woarm64-0027-Cygwin-gendef-stub-implementations-of-routines-.patch
+  woarm64-0028-newlib-libc-update-asmdefs.h-compatible-with-Cy.patch
+  woarm64-0029-Cygwin-cygcheck-port-to-AArch64.patch
+  woarm64-0030-newlib-add-dummy-implementations-of-fe-get-set-.patch
+  woarm64-0031-Cygwin-configure-add-possibility-to-ski.patch
+  woarm64-0032-newlib-libc-return-back-support-for-AAr.patch
+  woarm64-0033-Cygwin-mkimport-implement-AArch64-4GB-relocatio.patch
+  woarm64-0034-Cygwin-Check-if-gawk-is-available-in-gentls_off.patch
+  woarm64-0035-Cygwin-aarch64-Add-runtime-pseudo-relocation.patch
+  woarm64-0036-Cygwin-testsuite-fixes-for-compatibility-with-G.patch
+  woarm64-0037-Cygwin-_endian.h-Add-AArch64-implementations-fo.patch
+  woarm64-0038-Cygwin-Update-_endian.h-to-handle-unsupported-a.patch
+  woarm64-0039-Cygwin-gendef-add-ARM64-stub-for-fe-in-gendef.patch
+  woarm64-0040-Cygwin-gendef-add-_sigfe_maybe-for-TLS-initiali.patch
+  woarm64-0041-Cygwin-gendef-Implement-_sigfe-function-for-TLS.patch
+  woarm64-0042-Cygwin-gendef-Implement-_sigbe-function-for-TLS.patch
+  woarm64-0043-Cygwin-gendef-Implement-siglongjmp-for-AArch64.patch
+  woarm64-0044-Cygwin-gendef-Implement-sigsetjmp-for-AArch64.patch
+  woarm64-0045-Cygwin-configure-disable-High-Entropy-VA-64-bit.patch
+  woarm64-0046-Cygwin-hookapi.cc-Fix-some-handles-not-being-in.patch
+  woarm64-0047-Cygwin-gendef-restore-support-for-arch-specific.patch
+  woarm64-0048-remove-dll-name.patch
+  woarm64-0049-Cygwin-gendef-export-_alloca-only-on-x86_64.patch
+  woarm64-0050-Cygwin-signal-Implement-sigdelayed-assembly-fun.patch
+  woarm64-0051-Cygwin-gendef-Implement-stabilize_sig_stack-for.patch
+  woarm64-0052-Cygwin-gendef-Implement-setjmp-for-AArch64.patch
+  woarm64-0053-Cygwin-gendef-Implement-longjmp-for-AArch64.patch
+  woarm64-0054-Cygwin-signal-Fix-stabilize_sig_stack-setjmp-lo.patch
+  woarm64-0055-newlib-Disable-ld128-math-library-build-for-aar.patch
+  woarm64-0056-Cygwin-Add-ARM64-support-for-SEH-handler-symbol.patch
+  woarm64-0057-Add-arm64-support-for-exceptions.cc.patch
+  woarm64-0058-Cygwin-Implement-aarch64-support-in-ssp.c.patch
+  woarm64-0059-Cygwin-autoload-stub-assembly-implementation.patch
+  woarm64-0060-Cygwin-TODO-Workarounds-for-long-double-mathema.patch
+  woarm64-0061-Cygwin-TODO-cpuid-implement-for-AArch64.patch
+  woarm64-0062-Std-functions.patch
+  woarm64-0063-Cygwin-Add-AArch64-support-in-config.guess-dfp..patch
+  woarm64-0064-kernal32-workaround.patch
+  woarm64-0065-Add-conditionals-for-AArch64-and-update-MinGW-p.patch
+  woarm64-0066-Cygwin-Adapt-math-functions-to-use-64bit-long-d.patch
+  woarm64-0067-Comment-out-AddVectoredContinueHandler-in-dll_c.patch
+  woarm64-0068-Cygwin-SEH-Fix-crash-and-handle-second-unwind-p.patch
+  woarm64-0069-Cygwin-aarch64-Add-runtime-pseudo-relocation-Fi.patch
+  woarm64-0070-_build-_target.patch
+  woarm64-0071-ld-and-ld128.patch
+  woarm64-0072-newlib-force-disable-building-of-ld-and-ld128.patch
+  woarm64-0073-include-stat.h.patch
+  woarm64-0074-ADD-msys-target-in-newlib.patch
+  woarm64-0075-Workaround-at-cygwin-libc-minires-os-if.c.patch
+  woarm64-0076-Cygwin-Fix-SEH-and-signal-handling-on-AArch64.patch
+  woarm64-0077-ARM64-autoload-wsock_init-fix-msys-trip.patch
+  woarm64-0084-configure-regenerate-with-the-msys-target-case.patch
+  woarm64-0085-console-helper-arm64-build-the-MinGW-ho.patch
+  woarm64-0086-testsuite-ltp-skip-access01-access05-subtests-u.patch
+  woarm64-0087-Cygwin-restore-the-Windows-DNS-resolver-backend.patch
+  woarm64-0088-Revert-Cygwin-fix-compatibility-with-GCC-15.patch
+  woarm64-0089-Cygwin-testsuite-install-the-test-runtime-under-test.patch
+  woarm64-0090-fixup-Move-root-to-usr.-Change-sorting-mount-points..patch
+  woarm64-0091-fixup-Move-root-to-usr.-Change-sorting-mount-points..patch
+  woarm64-0092-fixup-Move-root-to-usr.-Change-sorting-mount-points..patch
+  woarm64-0093-.gitattributes-enforce-Unix-line-endings-in-.sh-scri.patch
+  woarm64-0097-Cygwin-testsuite-XFAIL-permission-tests-that-fail-un.patch
+  woarm64-0098-Cygwin-testsuite-XFAIL-symlink-tests-that-need-non-n.patch
+  woarm64-0100-Cygwin-add-an-AArch64-implementation-of-fast_cwd.patch
+  woarm64-0101-Cygwin-uname-report-aarch64-for-PROCESSOR_ARCHITECTU.patch
+  woarm64-0102-Cygwin-exit_process-narrow-the-stale-TODO-to-the-mis.patch
+  woarm64-0103-build-getprocaddrarm64-build-when-the-aarch64-MinGW-.patch
+  woarm64-0104-Cygwin-configure-add-possibility-to-skip-build-of-cy.patch
+  woarm64-0105-console-helper-arm64-build-the-MinGW-host-tools-the-.patch
+  woarm64-0106-strace-arm64-add-crash-reporter-to-localize-the-ARM6.patch
+  woarm64-0107-Cygwin-fix-argv-corruption-from-overlapping-strcpy-i.patch
+  woarm64-0108-Revert-include-stat.h.patch
+  woarm64-0109-Cygwin-testsuite-Fix-compatibility-with-GCC-15.patch
+  woarm64-0110-Cygwin-gendef-fixed-AArch64-setjmp-storing-incorre.patch
+  woarm64-0111-Cygwin-exceptions-Fix-AArch64-non-incyg-signal-han.patch
+  woarm64-0112-Cygwin-gendef-fix-SEH-directives-in-AArch64-sigdel.patch
+  woarm64-0113-Cygwin-gendef-fix-AArch64-sigfe-maybe-control-flow.patch
+  woarm64-0114-Cygwin-gendef-fix-AArch64-stabilize-sig-stack-lock.patch
+  woarm64-0115-Cygwin-gendef-restore-incyg-in-AArch64-longjmp-ins.patch
+  woarm64-0116-Cygwin-cygwin.din-export-GetCommandLine-without-decor.patch
+  woarm64-0117-Cygwin-open-Add-missing-unlock-on-error.patch
+  woarm64-0118-Cygwin-open-Do-not-set-tentative-fhandler-to-fdtab.patch
+  woarm64-0119-Cygwin-signal-preserve-runtime-nesting-across-user-h.patch
+)
+sha256sums=('f73cdb9fb202d29c1d8d9132425401346c8d5ac81c8ba8710efd81c73f124c32'
+            '418dba41b4071d70d1beba3c579858ccacdc1c599ab250e59389203ea6286b5d'
+            'b5bc0929f6713481dec0d39e04b2ef4b832fcee5636f4a910fa164f11d875516'
+            '2746dc5150673237b36b04c425ba325cc6c2fd395b9391554e444a0d8565c12d'
+            '26b3f010e1c99ea7665f626b1d6ba7c47fe66f89826a608164c5e0dbc137cc7f'
+            '9081e79d6815f47416bab55de1f52e15b5d3e81d627bb5161d983c54ac3a79e1'
+            '9120a7a55215d241b8138a44a555e8c75678014334f4d11fcc5254ba2e8120a4'
+            'ad8eecd9ae85361d9b3ee5463f9d76bafe46cd8243039c99fcf4972ffa2ace1b'
+            'b5422cb184070fd887163dc3b51d154cac93fdc6c2cec01368ef7c85eb5eeb77'
+            '9d9fb92ecf83b7a9cf2d0414268d87eb8e0414fea4fa1b85efe736520ad4a346'
+            'f45c62555912344dcb60a470d6f5ac90ab3970aa4ca814db810678251db671b5'
+            'ce83e08a819e8bbe908f727b42aef446acf9a19a848940ad7e621bdf5a9d3e9e'
+            '8db609d0f0910e458dd8934bd379bc39a31441292f3effc80b118b0fb7d6aa9a'
+            'ef6f6726671a87704adeb89c99ed87797e86381b26a9187bfdb63488c26704e4'
+            '31f2cbe1f50a88f9383ee7104f1c2f488aaf27411a3531595c268b01f876dbae'
+            '94d2995b960befe36d05bc404a14e71ebd90eb449637aa3bdd3e43488f327581'
+            '8c98c1d3e5ea2618f27479bf700bb54dd0976d438df578d80e51c3c10ef8b511'
+            '8dc55387cc559525e88bb3e04e855b2eeaa2e785d891fda48dd5c7cdab028d74'
+            '5dc936dfdf0e79ce96821d68d41f5eea1839b0c03cec5e5e57fdde13f3f825f2'
+            '1ff4a623c723588f79bc6a1eb24f502ada914097eb7ae7c8711c12d7588a697c'
+            '60d198d73416a893a406c9c463a054895051a26039d66cdb1166086416e9a5e9'
+            '8a8a9c1d63f6d74d38ab4b2cf61db4a06908fa94ae971c28ea3c84265ad6f146'
+            '1bf4f102f62f86ceefcb65bb2834e84771b84f92ec27c932b0d7f33d087b241f'
+            '5799e2b275ee0ff8df7097541f9eab787d4db3ebcee5a292ef39e434e2904ed7'
+            '54efb1f254a5ecb2fca26e2a1b330f1d241f6a9a95da5ecb18932a4fba75e284'
+            'cd54478486cb6db73ae45569f94096c8b43ead3357f66e274a7915764d5336df'
+            'eca45f25c53013d2ba2edebc1c5864f021d58c60a687f499a70841dbaec1cd26'
+            'b6fe3e6d9c6b4368f7fa58364130b7069f840a864291cc6be05ebb631575610e'
+            'e850ef75413541470562271ab96af561c3a690f41394de31c37501da2f030a90'
+            '7e7d57fd2c10cf86f79ec7b2f066ffdd90ccb965917fdbdba4ddb21708d16f17'
+            'f558203765c34b481b9b8ceafef5f3a56ea1d6c04b7d5ce89c59e206e7313a7c'
+            '07f5b279574cb82c79530dc553fb621f56e828323d036f5d203c91337753ce83'
+            'd9fba72149d8d6da630c1f09efa53f5b37492b916020897d408e4c04cfd10c27'
+            'ad536d0908977bdfa5a0a9f8f83c8f256c2f8c46e50bb58d581ebe7491679bc5'
+            '9be85bd74f3c1784fa72f669ae1c0b8fa99a89f092868c704eac9047af003c30'
+            '8fa2cc7d470ab704a4951bc6ae77cb0d8ae46db3f6b8a5decff2b297db5a85f6'
+            '0fcff66c28f9a77e517587bbaa8173587d39432867310cdd57d67ae322af38d1'
+            '56e44ccea988839b65a445c8bdf5766950685ad743209050126264f65edae6d7'
+            'c814692fc39dbf61ddf3654ea25cec01bfd6ab41a6a998197cc45bace2e5fc0c'
+            '1d49eb2e836c49d6b9fa8c0e4ba6016b0648e5542c5671a017498e18b0250ca9'
+            '9d2df83f98095d17e7ac275a676072ae4791e02cfa2ff9016f983f58831aee7e'
+            '1b6f7bfafef2dedff1a1e0bfa31ab4e4d8d286919fb72ca641bc9ba21032aeb4'
+            '501d3ccbcddbb1b09176a25aed27992e71f0805be33896ad494abfc97b0ae4a7'
+            '4e7fbedc0a8f8e43854222e39bd5c27a02c9ac8b94b7de2e29bf1510243d5987'
+            'a2fcf3cc220d419cccec92209c4b35a9e891a03201c5846eb1b5683efc3de732'
+            'b05f6f6c2808a827cfe7c10f8e339aa2b47cd43bb9d5c72ce6306c6ed6838666'
+            'a04ed9350b1547f9c76b921e1bec82c13a5367158b3d9686d7e35da4ba18b937'
+            'ef3345423d63896eb81d441bfdf88df946e4f49aae82e24456bb28e2a8e01c4f'
+            'fb0194ca7690b1f38f7f93d4aa0d8492f968a91729b442148451a675be0091d7'
+            '1ebf114d34b9e19497f54a519a44da62d05cff90509cbcfdd7cfad4eac21e270'
+            'a80fd5abea657c67ce55cfe258394936701a3d98d88172ae1f381314488b27bd'
+            '98b0d34311462a49ddf68b99b974ab0cec0f40f4febe0c91792d76f1e1a8ce15'
+            '1f240b8aaf663d8f4631b8c26a8f9d07c238669cd3e07df51daa3f34edbc1ca8'
+            '5227fde52eebe23f7d29b6e328769e3245dce7c65de471df48de94bd648b3ff3'
+            '4d691d66a33577feb66eb9d5bfda4d4370a7cf2e3c8f64d746201ec7a405222b'
+            'dcff3f166bfd3aad43bd7dfb07017f7cd3a114f7d90cd9d7aaea2c46f6902166'
+            'da6b792e7e1b34681a59270775860a7c68b3598a36a55cdd7c8b70ae8c451c9e'
+            '74f33e04562e312b988de0b25d477f71f3b3c46e6eefd3134398f7749b6063a7'
+            '69587664758576a202c1dcae2ed1104e808ad996df9ccbffba0a657bf101e995'
+            '4127bc4fa597ea7500e05beb3a34d156d6528d71d2604db62da903d688dc26c4'
+            'a89e014e465984a8611b8cf049d4b6f5474b95817a8eb757a08abeb9a067f2e9'
+            '10b6b9408347289d964758520a482ca44ce2579defb6273eb6a5f76e33673407'
+            'a4dd0a369016b59f0b2a61700a126b3ca15f750a60cd09abf21b039f32e92d74'
+            '54d9116f261a6403561f796ee8802d793caac7b3a91954e9ed9a03d3dd09d9fa'
+            'd44ae10071b6995069d3b9fbae4b3bed84828f9acc5db62e8b9ca4233f088da7'
+            'fad50a93f41f79bb0dd846f1a8a831add26a206221ad14f918d2fc9f3a350738'
+            'ce18974b64f289db17f8c0e31ae5f24bdc6679e800bfaa9e448a682782d1740d'
+            '13cb9669decddb3b19ed39d3362f569ddb3fa81e6bb351c57a812a5d78c14662'
+            '964c1e57219bbc83e242c48f61cf1fdc6ee87be38f76a7e686692a6b609557bf'
+            '8c732467668d2e78f70a27a2cd566b0dad3c31825aef5429e18eda836d2f57e5'
+            'ede4277cb39544fdfb3c982d361077986798fcf6b732a1300f845caa6139c140'
+            '6b560bd4c5d956caaa817a989504a95b00cfcfa38fd5b23be919743c2353d365'
+            '0f02da43989ef83619cb38d63217de5ceef9b4d2ce6c7f5006d498ea9e6fde85'
+            '40d33fa413bc6f8e3f91cebfff58eeceb6264ff240b07a40c7fc0027dadb434f'
+            'd2ddf99d53ef6618412141f20328f017c0d89a6a532810aebd8665f72fb1cc96'
+            '4caa0339b416ef25b230491e1574f56d578475c1e7a5dd9ff9393aa4fa36b40f'
+            '7f0026c9aa4f70ea545410a1bdd58b22838faeea88da21e4b8a4221370c66dfa'
+            'fc3cb339285ef22ea50fa57cb517c6bc2b92f7da8af6616c5bc20731ce0f77f2'
+            '7c8e3c98f32713fcb037df831a42f4948e4cba81eb4b15f0b046d164b0476c92'
+            'd40254906c100b548986518ff0319c616f3ee18d299a57164e518610f0615cfa'
+            'da0d675df91336f93b7e69ddfdddd0249b1465ac92fb163cbef8a03a7fb2654f'
+            'a5a871d33c738138f6b3a976832ba3e48f0df35318e23538db4c328f589d4a64'
+            'eea7c92cf1030d7836c150defa6b080ab8374177de13c4a1e038bc6a18d65799'
+            '2abcf26d64323e27d6cebd00a799f977051371614ee22bd0e16132ace32ecc7c'
+            'a5065db1a1c9f5218e694988d067ac086637aaa523353f87c8a143f7862bdd68'
+            '45d91a5009ef42d0daa281d53f7c03ea3c2375cbd9cbceab995f09e74c903ca4'
+            'bf7402134906ff6b48cbb795190d740b8ecf99bec486d871a134b55afcb4a77c'
+            'f8e0395d1a045879630e0030e3de47d3ee28dd139dd41bcf835f33834adb1713'
+            '3feb4662542888e569394dfbfde89cdfbbc30c752cd5619f1a089eb47d86ec70'
+            '448989ae15bda5261e14665903b1ecd00655aaf0f44e3d77dfb334e46403089a'
+            '61b4a0ae0a3809784aa80880fa89da5d0a73b320c11bb29dc7c4ea4e11f2014e'
+            '3dd0b74739421549420c8565a24b4d2d3fa55dffde15dbc681a007f5aa08dabc'
+            '30c202079f64210dbfafaf07b7a829d5856dd7f8420940c3a3f8a30a4bd6c9ac'
+            '35b4008c04ca1ec6ebd007297b530e1d6810a2ffc34c6228ef566c0b151c217c'
+            'd359596abd88d10bf39c44ea669c4688645583657d52ee8c16b38569ee557f24'
+            '26182b1d80823097ab85f5914772690c49f53a3e6484328c3c3809b3092e6f70'
+            '5409644291123d1c6bda094cefbfac539cb98fc3845721858c8d2bb2111189a0'
+            'c965274b6983635ef715f5b47004d52f6ff9c794ea7959a267d60e34df9a49db'
+            'e45bfbf8f92b2218dbc01439bac0fefeafd48fa334f5ce7729549bbdf04d50d3'
+            '1407f4f825d1d9315aa153ff44229b8a6d400a4d35a08dd7ab102ffecb18bc87'
+            'c7c62482e27eb98a5aee6f47176f28bbef88a417b917a732cd5b917dc0efba86'
+            '76aa466b1fa892ef9cadff388229edf27804caed22236511f3366134549badd4'
+            'e1cd678fd05a7df8c287d5e7f6938c20253c680a8f1c0cf9534aab633b7c04e1'
+            '40dd64393bb6dd992b840a2b86b8d6a20de6b15b9d16cb8f66e18e97b2f90ba3'
+            'aa46bfbab3cb2a670d068adf53772715171eef09430c7840ba52f2d277e26abf'
+            '7f6ebd29c55feef116871a1023ad7e1b6c36bac5f6f55e555fe6dcf57f500cc2'
+            '223285771c46d4a7a7041a9e38aa9566b0ba93d2aa607a49a6d1b695cdc650b3'
+            '332676aeea87cc1780f63c9b11ba393b149e4bf423fbe12dca21916c8be7a8c8'
+            'c5ef95ed39e72ac085cd2456ee89c50a4907bf4dc6e7d5340d46f4383d789749'
+            '8b64d4778d93ad4e983b88043412002e58d2809bd90a624cf9d7f89c7e3daee4')
+
+_target=aarch64-pc-cygwin
+_build=${CHOST}
+
+prepare() {
+  # Derive the gcc version dir from the compiler: it changes between gcc
+  # releases (15.0.1 -> 17) and a stale hardcoded path silently breaks the
+  # -nostdinc include set and the crt*.o copies.
+  #
+  # Derived here rather than at top level: makepkg sources the PKGBUILD just to
+  # read its metadata (.ci/ci-get-build-order.py does exactly that), and at that
+  # point the cross toolchain need not be installed, so a top-level call printed
+  # "aarch64-pc-cygwin-gcc: command not found" on every CI run.
+  GCC_BASE="$(dirname "$(aarch64-pc-cygwin-gcc -print-libgcc-file-name)")"
+
+  # The AArch64 port, as a patch series on top of upstream msys2-runtime.
+  # (Previously these were commits on runtime-upstream-9-sep-nomsys.)
+  # Each patch keeps its original commit message and subject.
+  for _p in "${srcdir}"/woarm64-*.patch; do
+    msg2 "Applying $(basename "${_p}")"
+    ( cd "${srcdir}/${_realname}" && git apply --whitespace=fix "${_p}" ) || return 1
+  done
+  # -------------------------------------------------------------------------
+  # BOOTSTRAP STUBS
+  # We only stub things that ARE what we're building (circular deps).
+  # Everything else must come from real dependency packages.
+  #
+  # Compare with Cygwin's build-cygwin.sh stage1:
+  #   - Headers already installed by install-cygwin-headers.sh
+  #   - Win32 libs already installed by build-mingw-crt.sh --enable-w32api
+  #   - GCC stage1 already built → libgcc.a, crtbegin/end.o available
+  #   - Only crt0.o and libcygwin.a are stubbed (they ARE the build output)
+  # -------------------------------------------------------------------------
+
+  echo "" > /tmp/empty.c
+
+  # --- Stub: crt0.o ---
+  # Circular dep: crt0.o is produced by msys2-runtime, needed to link anything.
+  # We provide a minimal stub that satisfies the linker during bootstrap.
+  # The -c flag means compile-only (no link), so no circular dep here.
+  cat > /tmp/crt0_stub.c << 'CEOF'
+/* Bootstrap stub for crt0.o — replaced after msys2-runtime is built */
+void __main(void) {}
+void _start(void) {}
+void mainCRTStartup(void) {}
+void wmainCRTStartup(void) {}
+CEOF
+  /usr/bin/aarch64-pc-cygwin-gcc -c /tmp/crt0_stub.c \
+    -o /usr/aarch64-pc-cygwin/lib/crt0.o
+  echo "crt0.o stub installed"
+
+  # --- default-manifest.o: NOT stubbed ---
+  # The old stub wrote an EMPTY object into the live sysroot and never into
+  # ${pkgdir}, so it shipped in no package -- every non-shared link against the
+  # published toolchain then failed with "ld: cannot find default-manifest.o",
+  # while in-tree builds stayed green because this line pre-placed the file and
+  # masked the gap. Being empty it also embedded no manifest resource.
+  #
+  # The real object now comes from cross-msysarm64-windows-default-manifest, and
+  # this prepare() runs after that package is built, so re-stubbing would clobber
+  # it. Unlike crt0.o and libcygwin.a below, it is not a circular dependency of
+  # this package and never belonged in this list.
+
+  # --- Stub: libcygwin.a ---
+  # Circular dep: libcygwin.a IS what we're building.
+  # Empty stub to allow linking during stage1 bootstrap.
+  /usr/bin/aarch64-pc-cygwin-gcc -c /tmp/empty.c -o /tmp/empty.o
+  /usr/bin/aarch64-pc-cygwin-ar rcs \
+    /usr/aarch64-pc-cygwin/lib/libcygwin.a /tmp/empty.o
+  echo "libcygwin.a empty stub installed"
+
+  # --- Real: crtbegin.o / crtend.o ---
+  # These come from libgcc (cross-msysarm64-gcc-stage1), NOT stubs.
+  cp ${GCC_BASE}/crtbegin.o \
+    /usr/aarch64-pc-cygwin/lib/crtbegin.o
+  cp ${GCC_BASE}/crtend.o \
+    /usr/aarch64-pc-cygwin/lib/crtend.o
+  echo "crtbegin.o / crtend.o from libgcc installed"
+
+  # --- Real: libgcc.a ---
+  # From cross-msysarm64-gcc-stage1. Copy to sysroot/lib for linker discovery.
+  cp ${GCC_BASE}/libgcc.a \
+    /usr/aarch64-pc-cygwin/lib/libgcc.a
+  echo "libgcc.a from gcc-stage1 installed"
+
+  # devices.cc: the old #pragma GCC optimize("O0") hack was removed.
+  # At the build's -O1 it compiles cleanly (the ldp_fusion SIGSEGV is -O2-only);
+  # the per-object make rule below adds -mno-early-ldp-fusion so it also stays
+  # safe if the tree is ever moved to -O2.
+
+  # mkdir -p ${srcdir}/${_realname}/winsup/cygwin/aarch64
+  # cp ${startdir}/winsup/cygwin/aarch64/fastcwd.cc \
+  #    ${srcdir}/${_realname}/winsup/cygwin/aarch64/fastcwd.cc
+  # echo "aarch64/fastcwd.cc injected from startdir"
+
+  # --- Real: Win32 import libs ---
+  # These come from cross-msysarm64-crt (--enable-w32api build).
+  # They should already be in /usr/aarch64-pc-cygwin/lib/w32api/ with symlinks.
+  # Just verify here — do NOT stub these, stubs will break the link.
+  # echo "--- Verifying Win32 import libs from cross-msysarm64-crt ---"
+  # _ok=1
+  # for lib in kernel32 user32 advapi32 shell32 ntdll; do
+  #   if [ -f /usr/aarch64-pc-cygwin/lib/lib${lib}.a ]; then
+  #     echo "  lib${lib}.a OK"
+  #   else
+  #     echo "  ERROR: lib${lib}.a MISSING — cross-msysarm64-crt not installed correctly"
+  #     _ok=0
+  #   fi
+  # done
+  # if [ $_ok -ne 1 ]; then
+  #   echo "FATAL: Missing Win32 import libs. Install cross-msysarm64-crt first."
+  #   exit 1
+  # fi
+
+  # --- libstdc++ header shadow removal ---
+  # libstdc++ wrappers for C headers shadow newlib headers in the sysroot.
+  # Remove them so winsup sees newlib's versions, not glibc-oriented wrappers.
+  for f in fenv.h stdlib.h alloca.h unistd.h; do
+    _wrapper="${GCC_BASE}/include/c++/${f}"
+    if [ -f "${_wrapper}" ] && [ ! -f "${_wrapper}.bak" ]; then
+      mv "${_wrapper}" "${_wrapper}.bak"
+      echo "Moved shadowing header: ${f}"
+    fi
+  done
+
+  # --- Headers: newlib + cygwin ---
+  # These should already be in sysroot from cross-msysarm64-runtime-devel.
+  # Refresh them from source to ensure they're the aarch64-patched versions.
+  echo "--- Installing headers from source ---"
+
+  # newlib first (base layer).  Leave alone the headers runtime-devel installs
+  # differently on purpose: iconv.h and unctrl.h belong to libiconv and ncurses
+  # and newlib.h / _newlib_version.h are placeholders in the source tree
+  # while runtime-devel ships the configured ones.  Copying them here put the
+  # placeholders and the shadowing headers back into the live sysroot.
+  ( cd ${srcdir}/${_realname}/newlib/libc/include && \
+    tar -cf - --exclude=./iconv.h --exclude=./unctrl.h \
+              --exclude=./newlib.h --exclude=./_newlib_version.h . ) | \
+    tar -xf - -C /usr/aarch64-pc-cygwin/include/
+
+  # cygwin headers second (override layer)
+  # cp -rf ${srcdir}/${_realname}/winsup/cygwin/include/. \
+  #   /usr/aarch64-pc-cygwin/sys-include/
+  cp -rf ${srcdir}/${_realname}/winsup/cygwin/include/. \
+    /usr/aarch64-pc-cygwin/include/
+
+  # --- Verify aarch64-specific patches are present ---
+  echo "--- Header patch verification ---"
+  grep -c "__aarch64__" \
+    /usr/aarch64-pc-cygwin/sys-include/cygwin/signal.h && \
+    echo "signal.h aarch64 patch OK" || \
+    echo "ERROR: signal.h missing aarch64 — check mcw/aarch64-winsup-sync branch"
+
+  grep -c "aarch64" \
+    ${srcdir}/${_realname}/winsup/cygwin/local_includes/register.h && \
+    echo "register.h aarch64 patch OK" || \
+    echo "ERROR: register.h missing aarch64 — check source branch"
+
+  # --- Run autogen from TOP-LEVEL ---
+
+  cd ${srcdir}/${_realname}/winsup
+  ./autogen.sh || autoreconf -fvi || true
+
+  # --- private source copy for the in-package newlib build ----------------
+  # The newlib build regenerates every Makefile.in under newlib/ and merges
+  # the winsup headers into newlib/libc/include; winsup cannot be built from a
+  # tree in that state, so newlib is built from a copy of the sources.
+  if [ ! -d "${srcdir}/newlib-src" ]; then
+    cp -a "${srcdir}/${_realname}" "${srcdir}/newlib-src"
+    (
+      cd "${srcdir}/newlib-src/newlib" || exit 1
+      find . -name Makefile.in -delete
+      find . -name Makefile -delete
+      autoreconf -fvi
+    ) || return 1
+    # getopt.h is saved and restored around the merge: the winsup copy would
+    # otherwise shadow newlib's own, which newlib itself needs.
+    cp -f "${srcdir}/newlib-src/newlib/libc/include/getopt.h" "${srcdir}/newlib-src/getopt.h"
+    cp -rf "${srcdir}/newlib-src"/winsup/cygwin/include/* "${srcdir}/newlib-src/newlib/libc/include/"
+    cp -f "${srcdir}/newlib-src/getopt.h" "${srcdir}/newlib-src/newlib/libc/include/getopt.h"
+    echo "newlib source copy prepared at ${srcdir}/newlib-src"
+  fi
+}
+
+build() {
+  # Re-derived here so build() does not depend on prepare() having run in the
+  # same shell (mirrors msys2-runtime-aarch64-stage-2).
+  GCC_BASE="$(dirname "$(aarch64-pc-cygwin-gcc -print-libgcc-file-name)")"
+  [ -f "${GCC_BASE}/include/stddef.h" ] || {
+    echo "FATAL: gcc include dir not found under ${GCC_BASE}/include (no stddef.h)"
+    return 1
+  }
+
+  unset CFLAGS CXXFLAGS LDFLAGS CPPFLAGS
+  export CONFIG_SITE=/dev/null
+  export CCACHE_DISABLE=1
+
+  export PATH="/opt/bin:/usr/local/bin:/usr/bin:/bin"
+
+  export CC=aarch64-pc-cygwin-gcc
+  export CXX=aarch64-pc-cygwin-g++
+  export AS=aarch64-pc-cygwin-as
+  export LD=aarch64-pc-cygwin-ld
+  export AR=aarch64-pc-cygwin-ar
+  export RANLIB=aarch64-pc-cygwin-ranlib
+  export STRIP=aarch64-pc-cygwin-strip
+  export OBJCOPY=aarch64-pc-cygwin-objcopy
+  export OBJDUMP=aarch64-pc-cygwin-objdump
+  export NM=aarch64-pc-cygwin-nm
+  export DLLTOOL=aarch64-pc-cygwin-dlltool
+  export WINDRES=aarch64-pc-cygwin-windres
+  export WINDMC=aarch64-pc-cygwin-windmc
+
+  which aarch64-w64-mingw32-g++ || \
+    echo "WARNING: mingw aarch64 g++ not found"
+
+  # NOTE: the old "strip long-double libm files" step here was
+  # a `find newlib/libm -name Makefile.am | sed -d ...` loop. It was DEAD CODE:
+  # this newlib uses non-recursive automake, so there are NO Makefile.am files
+  # under newlib/libm/ (a single top-level newlib/Makefile.am includes the
+  # per-dir Makefile.inc fragments) — the loop body never ran and changed nothing.
+  # The real 64-bit-long-double handling for aarch64 is already upstream:
+  #   * newlib/libm/Makefile.inc only `include`s libm/ld80 or libm/ld128 for the
+  #     i386 / x86_64 / riscv machine dirs, NOT aarch64 — so the extended-precision
+  #     *l sources are never compiled for aarch64-pc-cygwin, and
+  #   * the *l entry points come from newlib/libm/common/*l.c, which alias to the
+  #     double routines under _LDBL_EQ_DBL (aarch64-pc-cygwin has long double == double).
+  # autogen below regenerates newlib/Makefile.in from those .inc fragments, so the
+  # exclusion is driven by configure, not by a post-clone sed.
+
+
+  # Run autogen specifically for winsup
+  cd ${srcdir}/${_realname}/winsup
+  ./autogen.sh || autoreconf -fvi || true
+
+  mkdir -p ${srcdir}/runtime-build
+  cd ${srcdir}/runtime-build
+  export CFLAGS="\
+  -nostdinc \
+  -D_MB_CAPABLE=1 \
+  -isystem ${GCC_BASE}/include \
+  -isystem ${GCC_BASE}/include-fixed \
+  -isystem ${HOME}/headers/aarch64-pc-cygwin/include \
+  -isystem /usr/aarch64-pc-cygwin/include \
+  -isystem /usr/aarch64-pc-cygwin/include/w32api \
+  -O1 -pipe -Wno-error"
+
+  export CXXFLAGS="\
+  -nostdinc \
+  -nostdinc++ \
+  -D_MB_CAPABLE=1 \
+  -isystem ${GCC_BASE}/include \
+  -isystem ${GCC_BASE}/include-fixed \
+  -isystem ${GCC_BASE}/include/c++ \
+  -isystem ${GCC_BASE}/include/c++/aarch64-pc-cygwin \
+  -isystem ${GCC_BASE}/include/c++/backward \
+  -isystem ${HOME}/headers/aarch64-pc-cygwin/include \
+  -isystem /usr/aarch64-pc-cygwin/include \
+  -isystem /usr/aarch64-pc-cygwin/include/w32api \
+  -O1 -pipe -Wno-error -std=gnu++17"
+  export ac_cv_lib_sframe_sframe_decode=no
+  export ac_cv_lib_zstd_ZSTD_isError=no
+  CXXFLAGS_FOR_TARGET="-Wno-error -Wno-narrowing" \
+  # winsup links the DLL against $(newlib_build)/lib{m,c,g}.a AND references
+  # object files directly, e.g. libssp.a depends on
+  #   $(wildcard $(newlib_build)/libc/ssp/*.o)
+  # so copy the whole newlib BUILD tree, not just the archives.  It must be the
+  # build tree, not the sysroot: cross-msysarm64-runtime overwrites the sysroot
+  # libc.a with the DLL IMPORT library (t-msys_2_0_dll_*.o thunks), and linking
+  # the DLL against its own import stubs fails with thousands of __imp_ refs.
+  _nlbuild="${srcdir}/newlib-build/${_target}/newlib"
+  if [ ! -d "${_nlbuild}" ]; then
+    echo "newlib: building in-tree"
+    (
+      # Subshell: this configure builds and RUNS native host tools, so it
+      # must not inherit the cross CC/CXX/... exports build() set up.
+      unset CC CXX AS LD AR RANLIB NM OBJDUMP OBJCOPY STRIP WINDRES DLLTOOL
+      unset CFLAGS CXXFLAGS LDFLAGS CPPFLAGS
+      export CONFIG_SITE=/dev/null
+      export CCACHE_DISABLE=1
+      export ac_cv_header_rpc_xdr_h=yes
+      export ac_cv_func_xdrmem_create=yes
+      export newlib_cv_xdr_dir=yes
+      # AC_NO_EXECUTABLES forbids the AC_CHECK_LIB link probes that
+      # configure-target-winsup runs; pre-seed them (we link neither).
+      export ac_cv_lib_sframe_sframe_decode=no
+      export ac_cv_lib_zstd_ZSTD_isError=no
+
+      _gcc_base="$(dirname "$(aarch64-pc-cygwin-gcc -print-libgcc-file-name)")"
+      [ -f "${_gcc_base}/include/stddef.h" ] || {
+        echo "FATAL: no stddef.h under ${_gcc_base}/include" >&2; exit 1; }
+      _sysroot_inc=/usr/aarch64-pc-cygwin/include
+      # Only through *_FOR_TARGET: leaking -nostdinc into plain CFLAGS breaks
+      # the top-level native probe, which compiles AND RUNS an x86_64 conftest.
+      _tcflags="-nostdinc -isystem ${_gcc_base}/include -isystem ${_gcc_base}/include-fixed -isystem ${_sysroot_inc} -isystem ${_sysroot_inc}/w32api -D_MB_CAPABLE=1"
+      export CFLAGS_FOR_TARGET="${_tcflags}"
+      export CPPFLAGS_FOR_TARGET="${_tcflags}"
+
+      mkdir -p "${srcdir}/newlib-build"
+      cd "${srcdir}/newlib-build" || exit 1
+      CXXFLAGS_FOR_TARGET="-Wno-error -Wno-narrowing" \
+      "${srcdir}/newlib-src/configure" \
+        --prefix=/usr \
+        --build=${_build} \
+        --host=${_build} \
+        --target=${_target} \
+        --with-cross-bootstrap \
+        --disable-libgloss \
+        --enable-shared --enable-static \
+        --disable-doc --disable-dumper --disable-cygserver --disable-utils \
+        --without-mingw-progs --without-headers \
+        CC=gcc CXX=g++ AR=ar RANLIB=ranlib NM=nm OBJDUMP=objdump STRIP=strip \
+        CC_FOR_TARGET=aarch64-pc-cygwin-gcc \
+        CXX_FOR_TARGET=aarch64-pc-cygwin-g++ \
+        GCC_FOR_TARGET=aarch64-pc-cygwin-gcc \
+        AR_FOR_TARGET=aarch64-pc-cygwin-ar \
+        RANLIB_FOR_TARGET=aarch64-pc-cygwin-ranlib \
+        NM_FOR_TARGET=aarch64-pc-cygwin-nm \
+        OBJCOPY_FOR_TARGET=aarch64-pc-cygwin-objcopy \
+        OBJDUMP_FOR_TARGET=aarch64-pc-cygwin-objdump \
+        DLLTOOL_FOR_TARGET=aarch64-pc-cygwin-dlltool \
+        WINDRES_FOR_TARGET=aarch64-pc-cygwin-windres \
+        WINDMC_FOR_TARGET=aarch64-pc-cygwin-windmc \
+        LD_FOR_TARGET=aarch64-pc-cygwin-ld \
+        AS_FOR_TARGET=aarch64-pc-cygwin-as \
+        STRIP_FOR_TARGET=aarch64-pc-cygwin-strip \
+        MINGW_CXX=aarch64-w64-mingw32-g++ \
+        MINGW_CC=aarch64-w64-mingw32-gcc \
+        CFLAGS="-O2 -pipe -D_MB_CAPABLE=1" \
+        CXXFLAGS="-O2 -pipe -D_MB_CAPABLE=1"
+      # newlib only: a bare `make` would also build all-target-winsup,
+      # without the workarounds build() applies below.
+      make -j$(nproc) all-target-newlib
+    ) || { echo "FATAL: in-tree newlib build failed" >&2; return 1; }
+  fi
+  if [ ! -d "${_nlbuild}" ]; then
+    echo "FATAL: newlib build tree not found at ${_nlbuild}" >&2; return 1
+  fi
+  if aarch64-pc-cygwin-ar t "${_nlbuild}/libc.a" 2>/dev/null | grep -q "t-msys_2_0_dll"; then
+    echo "FATAL: ${_nlbuild}/libc.a is an import library, not static newlib" >&2; return 1
+  fi
+  mkdir -p "${srcdir}/newlib"
+  cp -a "${_nlbuild}/." "${srcdir}/newlib/"
+  echo "staged newlib build tree: $(ls "${srcdir}"/newlib/*.a | wc -l) archives, $(ls "${srcdir}"/newlib/libc/ssp/*.o 2>/dev/null | wc -l) ssp objects"
+
+  ${srcdir}/${_realname}/winsup/configure \
+    --prefix=/usr \
+    --build=${_build} \
+    --host=${_target} \
+    --target=${_target} \
+    --with-cross-bootstrap \
+    --disable-doc \
+    --disable-dumper \
+    --disable-cygserver \
+    --disable-utils \
+    --without-mingw-progs \
+    CC="${CC}" \
+    CXX="${CXX}" \
+    AR="${AR}" \
+    RANLIB="${RANLIB}" \
+    NM="${NM}" \
+    OBJCOPY="${OBJCOPY}" \
+    OBJDUMP="${OBJDUMP}" \
+    DLLTOOL="${DLLTOOL}" \
+    WINDRES="${WINDRES}" \
+    AS="${AS}" \
+    LD="${LD}" \
+    MINGW_CXX=aarch64-w64-mingw32-g++ \
+    MINGW_CC=aarch64-w64-mingw32-gcc \
+    CFLAGS="${CFLAGS}" \
+    CXXFLAGS="${CXXFLAGS}"
+
+sed -i '/-mno-use-libstdc-wrappers/d' cygwin/Makefile
+cat >> cygwin/Makefile << 'EOF'
+
+# GCC-15 AArch64 per-file workarounds — keep the build's -O1; NO -O0 drops.
+# Root causes:
+#  devices.o           : SIGSEGV in RTL pass ldp_fusion at -O2 (harmless no-op at -O1)
+#                        -> -mno-early-ldp-fusion
+#  fhandler/netdrive.o : GCC-15 -Wmisleading-indentation whole-file scan hangs forever
+#                        (optimizer is fine) -> -Wno-misleading-indentation (keeps -O1 -Wall -Werror)
+#  libc/minires-os-if.o: GCC-15 cc1 INTEGRATED-preprocessor segfault on the deep macro-dense
+#                        <iphlpapi.h> -> ole2.h -> rpcndr.h header chain. The same TU compiles
+#                        clean when preprocessed to a .i and fed with -fpreprocessed, and clean
+#                        with a SEPARATE cpp pass, so the bug is in cc1's lex-while-parse path,
+#                        NOT the optimizer (crashes at -O0 too), GC, --enable-checking, or stack
+#                        size. Fix = run a separate cpp pass for this one C TU. Restores the
+#                        Windows DNS resolver backend on AArch64.
+devices.o: CXXFLAGS += -mno-early-ldp-fusion
+fhandler/netdrive.o: CXXFLAGS += -Wno-misleading-indentation
+libc/minires-os-if.o: CFLAGS += -no-integrated-cpp
+#  fhandler/disk_file.o: GCC-17 ICE (SIGABRT) "during IPA pass: inline", reported against
+#                        cygerrno.h:34 in fhandler_disk_file::ioctl.  Appeared with the move
+#                        to upstream GCC 17; GCC 15 built this TU fine.  It is the optimizer,
+#                        not the source: -O0 compiles clean, -O1 (the build level) aborts.
+#                        Not parallelism - it reproduces at -j1.  -O0 for this one TU only.
+#                        Same rule the stage-2 recipe already carries; stage 1 needs it too
+#                        because it is built by the stage-1 compiler, which has the same bug.
+fhandler/disk_file.o: CXXFLAGS += -O0
+EOF
+# (w32api/ mirror no longer needed: cross-msysarm64-w32api-headers now installs
+# the Win32 headers under include/w32api/ via --enable-w32api.)
+# crt mingw import libs: prefer the ones already in the INSTALLED cross sysroot
+# (cross-msysarm64-w32api-runtime, or a prior pacman -U, put them there). Only fall
+# back to copying from the mingw sysroot /opt/aarch64-w64-mingw32/lib/ when a lib is
+# missing — so a packaged build no longer depends unconditionally on /opt. (This is
+# stage-1/bootstrap.)
+for _l in libadvapi32.a libkernel32.a libntdll.a libshell32.a libuser32.a; do
+  if [ -f /usr/aarch64-pc-cygwin/lib/${_l} ]; then
+    :  # already provided by cross-msysarm64-w32api-runtime — nothing to do
+  elif [ -f /opt/aarch64-w64-mingw32/lib/${_l} ]; then
+    cp -f /opt/aarch64-w64-mingw32/lib/${_l} /usr/aarch64-pc-cygwin/lib/
+    echo "WARNING: ${_l} copied from /opt (legacy fallback) — install cross-msysarm64-w32api-runtime"
+  else
+    echo "FATAL: ${_l} not in cross sysroot NOR /opt — install cross-msysarm64-w32api-runtime (or mingw-w64-cross-mingwarm64-crt)"
+    exit 1
+  fi
+done
+cd ${srcdir}/runtime-build/
+cd cygwin
+make child_info_magic.h shared_info_magic.h globals.h localtime.patched.c stamp-h1 config.h
+cd ../
+cd cygserver  
+make -j$(nproc) OBJEXT=o
+cd ../
+sed -i '/^\$(LIBSERVER):/,/libcygserver\.a/c\
+LIBSERVER = '"${srcdir}"'/runtime-build/cygserver/libcygserver.a
+' cygwin/Makefile
+sed -i '/-mno-use-libstdc-wrappers/d' cygwin/Makefile
+cd cygwin 
+
+aarch64-pc-cygwin-g++ -DHAVE_CONFIG_H \
+-I. \
+-I${srcdir}/${_realname}/winsup/cygwin \
+-U_FORTIFY_SOURCE \
+-I${srcdir}/${_realname}/winsup/cygwin/local_includes \
+-I${srcdir}/winsup/cygwin \
+-isystem ${srcdir}/${_realname}/winsup/cygwin/include \
+-isystem ${srcdir}/newlib/targ-include \
+-isystem ${srcdir}/${_realname}/newlib/libc/include \
+-fno-rtti -fno-exceptions -fno-use-cxa-atexit \
+-fno-threadsafe-statics \
+-nostdinc -nostdinc++ \
+-D_MB_CAPABLE=1 \
+-isystem ${GCC_BASE}/include \
+-isystem ${GCC_BASE}/include-fixed \
+-isystem ${GCC_BASE}/include/c++ \
+  -isystem ${GCC_BASE}/include/c++/aarch64-pc-cygwin \
+-isystem ${GCC_BASE}/include/c++/backward \
+-isystem ${HOME}/headers/aarch64-pc-cygwin/include \
+-isystem /usr/aarch64-pc-cygwin/include \
+-isystem /usr/aarch64-pc-cygwin/include/w32api \
+-fno-merge-constants \
+-O1 -Wno-misleading-indentation \
+-MT msys2_path_conv.o -MD -MP -MF /tmp/msys2_path_conv.Tpo \
+-c -o msys2_path_conv.o \
+${srcdir}/${_realname}/winsup/cygwin/msys2_path_conv.cc
+
+touch msys2_path_conv.o
+  # 🔍 MB_CAPABLE CHECK STARTS HERE
+  echo "Checking _MB_CAPABLE..."
+
+  cat > mb_check.c << 'EOF'
+#ifndef _MB_CAPABLE
+#error "_MB_CAPABLE is NOT defined"
+#endif
+int main() { return 0; }
+EOF
+
+  # Compile only: the gate asks a preprocessor question, and linking would need
+  # -lmsys-2.0 (injected by the driver's LIB_SPEC) -- which is this build's own
+  # output, not yet in the sysroot.
+  ${CC} ${CFLAGS} -c mb_check.c -o mb_check.o || {
+    echo "❌ MB_CAPABLE check failed"
+    exit 1
+  }
+
+  echo "✅ MB_CAPABLE is defined"
+  # 🔍 MB_CAPABLE CHECK ENDS HERE  
+
+  echo "Current directory: $(pwd)"
+  MAKEFILE="cygwin/Makefile"
+
+  echo "Makefile clean patch applied"
+  make -j$(nproc) OBJEXT=o
+}
+
+# -----------------------------------------------------------------------------
+# Stage-1 runtime is INTENTIONALLY bootstrap-only.
+#
+# It exists solely to break the GCC <-> runtime circular dependency: it produces
+# a first msys-2.0.dll + libmsys-2.0.a + newlib libs + the real crt0.o using the
+# stage-1 (bootstrap) compiler, so that stage-2 GCC has something to link against.
+# Those outputs are consumed DIRECTLY from src/ by cross-msysarm64-gcc's prepare()
+# (which now hard-verifies the crt0 is real, not the stub). The shippable runtime
+# is the one rebuilt with stage-2 GCC and packaged by msys2-runtime-aarch64-stage-2,
+# whose package() is the real, strict one (rejects a stub crt0, ships newlib libs).
+#
+# It nevertheless needs a package(): makepkg refuses a recipe without one, and CI
+# runs makepkg directly, so the recipe aborted with "Missing package() function"
+# before building anything.  The concern that kept it disabled -- a second,
+# stage-1-compiler-built runtime installing over the stage-2 one -- is handled by
+# shipping the bootstrap artifacts under lib/bootstrap-stage1/ instead of the
+# sysroot paths the stage-2 package owns, so the two cannot file-conflict and
+# stage-1 can never shadow the shippable runtime.
+#
+# The package_msys2-runtime*() templates below stay commented out; those WOULD
+# produce a competing runtime.
+#
+# package_msys2-runtime() {
+#   pkgdesc="Cygwin POSIX emulation engine (aarch64-pc-cygwin)"
+#   conflicts=('catgets' 'libcatgets')
+#   replaces=('catgets' 'libcatgets')
+
+#   cd ${srcdir}/runtime-build
+#   make DESTDIR=${pkgdir} install
+
+#   # Runtime package: DLL only, no headers or import libs
+#   rm -rf ${pkgdir}/usr/include
+#   rm -rf ${pkgdir}/usr/lib
+# }
+
+# package_msys2-runtime-devel() {
+#   pkgdesc="Headers and import lib for msys2-runtime (aarch64-pc-cygwin)"
+#   depends=("msys2-runtime=${pkgver}")
+#   conflicts=('catgets-devel' 'libcatgets-devel')
+#   replaces=('catgets-devel' 'libcatgets-devel')
+
+#   cd ${srcdir}/runtime-build
+#   make DESTDIR=${pkgdir} install
+
+#   # Devel package: headers + import libs only, no DLL or executables
+#   rm -rf ${pkgdir}/usr/bin
+#   rm -rf ${pkgdir}/usr/sbin
+#   rm -rf ${pkgdir}/usr/share
+# }
+
+
+
+package() {
+  # This is the stage-1 bootstrap runtime, consumed by cross-msysarm64-gcc.  They go under
+  # lib/bootstrap-stage1/ rather than directly into the sysroot lib/, because
+  # the stage-2 runtime installs libmsys-2.0.a, libg.a and friends at exactly
+  # those paths and the two packages would file-conflict.
+  #
+  # cross-msysarm64-gcc stages these from the installed lib/bootstrap-stage1/
+  # (this recipe's srcdir is only its fallback for hand-run builds), so CI,
+  # which builds each package on its own, does not need this build tree.
+  pkgdesc="aarch64-pc-cygwin stage-1 bootstrap runtime artifacts (sysroot staging)"
+
+  local _d="${pkgdir}/usr/aarch64-pc-cygwin/lib/bootstrap-stage1"
+  install -d "${_d}"
+
+  # Required: these three are what cross-msysarm64-gcc hard-verifies.
+  local _f
+  for _f in \
+    "${srcdir}/runtime-build/cygwin/libmsys-2.0.a" \
+    "${srcdir}/newlib/libc.a" \
+    "${srcdir}/newlib/libm.a"; do
+    if [ ! -f "${_f}" ]; then
+      echo "FATAL: stage-1 artifact missing: ${_f}" >&2
+      return 1
+    fi
+    install -m644 "${_f}" "${_d}/$(basename "${_f}")"
+    echo "packaged $(basename "${_f}")"
+  done
+
+  # Optional: present in a full bootstrap, absent in some partial builds.
+  for _f in \
+    "${srcdir}/runtime-build/cygwin/crt0.o" \
+    "${srcdir}/runtime-build/cygwin/gcrt0.o" \
+    "${srcdir}/newlib/libg.a"; do
+    if [ -f "${_f}" ]; then
+      install -m644 "${_f}" "${_d}/$(basename "${_f}")"
+      echo "packaged $(basename "${_f}")"
+    else
+      echo "note: optional stage-1 artifact not present: $(basename "${_f}")"
+    fi
+  done
+}
